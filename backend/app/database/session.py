@@ -9,6 +9,12 @@ if not db_url:
 elif db_url.startswith("postgres://"):
     db_url = db_url.replace("postgres://", "postgresql://", 1)
 
+if db_url.startswith("postgresql://"):
+    try:
+        import psycopg2  # noqa: F401
+    except ImportError:
+        db_url = db_url.replace("postgresql://", "postgresql+psycopg://", 1)
+
 connect_args = {}
 if db_url.startswith("sqlite"):
     connect_args = {"check_same_thread": False}

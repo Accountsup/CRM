@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import {
-  Search, Plus, Phone, MessageCircle, Trash2, Upload, Download, UserCheck, X, Send, Clock, Save
+  Search, Plus, Phone, MessageCircle, Trash2, Upload, Download, UserCheck, X, Send, Clock, Save, Filter
 } from 'lucide-react';
 import { api } from '../services/api';
 import { Lead, User, DiallerTarget } from '../types';
@@ -24,6 +24,11 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState(filterMode === 'hot' ? 'Hot Lead' : '');
   const [sourceFilter, setSourceFilter] = useState('');
+  const [selectedSources, setSelectedSources] = useState<string[]>([]);
+  const [selectedPriorities, setSelectedPriorities] = useState<string[]>([]);
+  const [selectedStatuses, setSelectedStatuses] = useState<string[]>(filterMode === 'hot' ? ['Hot Lead'] : []);
+  const [selectedAssignees, setSelectedAssignees] = useState<string[]>([]);
+  const [openFilterCol, setOpenFilterCol] = useState<'source' | 'priority' | 'status' | 'assigned' | null>(null);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [assignToId, setAssignToId] = useState<string>('');
   const [showAddModal, setShowAddModal] = useState(false);
@@ -31,6 +36,7 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
   const [detailData, setDetailData] = useState<any | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [editName, setEditName] = useState('');
+  const [editAltMobile, setEditAltMobile] = useState('');
   const [editCity, setEditCity] = useState('');
   const [editProduct, setEditProduct] = useState('');
   const [waMessage, setWaMessage] = useState('');
@@ -39,6 +45,7 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
   const [form, setForm] = useState({
     customer_name: '',
     mobile_number: '',
+    alternate_mobile: '',
     email: '',
     city: '',
     lead_source: 'Manual',
@@ -50,11 +57,7 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
 
   const loadLeads = async () => {
     const params: any = {};
-    if (search) params.search = search;
-    if (statusFilter) params.status = statusFilter;
-    if (sourceFilter) params.source = sourceFilter;
     if (filterMode === 'unassigned') params.unassigned_only = true;
-
     const res = await api.get('/api/leads', { params });
     const rows: Lead[] = res.data;
     setLeads(
@@ -65,11 +68,41 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
   };
 
   useEffect(() => {
+    setSelectedStatuses(filterMode === 'hot' ? ['Hot Lead'] : []);
     loadLeads();
     if (isAdmin) {
       api.get('/api/users').then((res) => setStaffList(res.data.filter((u: User) => u.role === 'STAFF' && u.is_active)));
     }
-  }, [filterMode, statusFilter, sourceFilter]);
+  }, [filterMode]);
+
+  const toggleMulti = (list: string[], value: string, setter: (v: string[]) => void) => {
+    setter(list.includes(value) ? list.filter((x) => x !== value) : [...list, value]);
+  };
+
+  const uniqueSources = useMemo(() => Array.from(new Set([...SOURCES, 'Google Sheet', 'Phone Sync', 'Direct Dial', ...leads.map((l) => l.lead_source).filter(Boolean)])), [leads]);
+  const uniquePriorities = useMemo(() => Array.from(new Set([...PRIORITIES, ...leads.map((l) => l.lead_priority).filter(Boolean)])), [leads]);
+  const uniqueStatuses = useMemo(() => Array.from(new Set([...STATUSES, ...leads.map((l) => l.lead_status).filter(Boolean)])), [leads]);
+  const uniqueAssignees = useMemo(() => {
+    const names = Array.from(new Set(leads.map((l) => l.assigned_to_name || 'Unassigned')));
+    return names.sort();
+  }, [leads]);
+
+  const filteredLeads = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return leads.filter((l) => {
+      if (q) {
+        const hay = `${l.customer_name} ${l.mobile_number} ${l.alternate_mobile || ''} ${l.city || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (selectedSources.length > 0 && !selectedSources.includes(l.lead_source)) return false;
+      if (selectedPriorities.length > 0 && !selectedPriorities.includes(l.lead_priority)) return false;
+      if (selectedStatuses.length > 0 && !selectedStatuses.includes(l.lead_status)) return false;
+      if (selectedAssignees.length > 0 && !selectedAssignees.includes(l.assigned_to_name || 'Unassigned')) return false;
+      return true;
+    });
+  }, [leads, search, selectedSources, selectedPriorities, selectedStatuses, selectedAssignees]);
+
+  const activeFilterCount = selectedSources.length + selectedPriorities.length + selectedStatuses.length + selectedAssignees.length;
 
   const checkDuplicate = async (mobile: string) => {
     if (mobile.length < 7) {
@@ -91,6 +124,7 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
     setForm({
       customer_name: '',
       mobile_number: '',
+      alternate_mobile: '',
       email: '',
       city: '',
       lead_source: 'Manual',
@@ -132,6 +166,7 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
       const res = await api.get(`/api/leads/${leadId}`);
       setDetailData(res.data);
       setEditName(res.data.lead.customer_name || '');
+      setEditAltMobile(res.data.lead.alternate_mobile || '');
       setEditCity(res.data.lead.city || '');
       setEditProduct(res.data.lead.product_interest || '');
     } finally {
@@ -143,6 +178,7 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
     if (!detailData?.lead?.id || !editName.trim()) return;
     await api.patch(`/api/leads/${detailData.lead.id}`, {
       customer_name: editName.trim(),
+      alternate_mobile: editAltMobile.trim() || null,
       city: editCity.trim() || null,
       product_interest: editProduct.trim() || null,
     });
@@ -205,38 +241,40 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
       <div className="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center gap-2 justify-between">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-2.5" />
+            <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && loadLeads()}
-              placeholder="Search name or mobile..."
-              className="pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg w-52"
+              placeholder="Live search name, mobile or city..."
+              className="pl-8 pr-8 py-1.5 text-xs border border-slate-300 rounded-lg w-64 focus:outline-none focus:ring-2 focus:ring-indigo-200"
             />
+            {search && (
+              <button
+                onClick={() => setSearch('')}
+                className="absolute right-2 top-1.5 text-slate-400 hover:text-slate-700"
+                title="Clear search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5"
-          >
-            <option value="">All Statuses</option>
-            {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
-          <select
-            value={sourceFilter}
-            onChange={(e) => setSourceFilter(e.target.value)}
-            className="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5"
-          >
-            <option value="">All Sources</option>
-            {SOURCES.map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
-          <button
-            onClick={loadLeads}
-            className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-xs font-semibold rounded-lg"
-          >
-            Search
-          </button>
+          {activeFilterCount > 0 && (
+            <button
+              onClick={() => {
+                setSelectedSources([]);
+                setSelectedPriorities([]);
+                setSelectedStatuses([]);
+                setSelectedAssignees([]);
+              }}
+              className="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold"
+            >
+              Clear Filters ({activeFilterCount})
+            </button>
+          )}
+          <span className="text-[11px] text-slate-500 font-medium">
+            Showing {filteredLeads.length} of {leads.length}
+          </span>
         </div>
 
         <div className="flex items-center gap-2">
@@ -293,7 +331,7 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
       )}
 
       {/* Leads Table */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-visible">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
@@ -302,22 +340,70 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
                   <th className="px-3 py-2.5 w-8">
                     <input
                       type="checkbox"
-                      checked={leads.length > 0 && selectedIds.length === leads.length}
-                      onChange={(e) => setSelectedIds(e.target.checked ? leads.map((l) => l.id) : [])}
+                      checked={filteredLeads.length > 0 && selectedIds.length === filteredLeads.length}
+                      onChange={(e) => setSelectedIds(e.target.checked ? filteredLeads.map((l) => l.id) : [])}
                     />
                   </th>
                 )}
                 <th className="px-3 py-2.5 font-semibold">Customer</th>
                 <th className="px-3 py-2.5 font-semibold">Mobile</th>
-                <th className="px-3 py-2.5 font-semibold">Source</th>
-                <th className="px-3 py-2.5 font-semibold">Priority</th>
-                <th className="px-3 py-2.5 font-semibold">Status</th>
-                <th className="px-3 py-2.5 font-semibold">Assigned To</th>
+                {[
+                  { key: 'source' as const, label: 'Source', options: uniqueSources, selected: selectedSources, setter: setSelectedSources },
+                  { key: 'priority' as const, label: 'Priority', options: uniquePriorities, selected: selectedPriorities, setter: setSelectedPriorities },
+                  { key: 'status' as const, label: 'Status', options: uniqueStatuses, selected: selectedStatuses, setter: setSelectedStatuses },
+                  { key: 'assigned' as const, label: 'Assigned To', options: uniqueAssignees, selected: selectedAssignees, setter: setSelectedAssignees },
+                ].map((col) => (
+                  <th key={col.key} className="px-3 py-2.5 font-semibold relative">
+                    <button
+                      type="button"
+                      onClick={() => setOpenFilterCol(openFilterCol === col.key ? null : col.key)}
+                      className={`inline-flex items-center gap-1 hover:text-indigo-700 ${col.selected.length > 0 ? 'text-indigo-700' : ''}`}
+                    >
+                      <span>{col.label}</span>
+                      <Filter className={`w-3 h-3 ${col.selected.length > 0 ? 'fill-indigo-600 text-indigo-600' : 'text-slate-400'}`} />
+                      {col.selected.length > 0 && (
+                        <span className="text-[10px] px-1 rounded-full bg-indigo-100 text-indigo-700">{col.selected.length}</span>
+                      )}
+                    </button>
+                    {openFilterCol === col.key && (
+                      <div className="absolute left-0 top-full mt-1 z-30 w-48 bg-white border border-slate-200 rounded-xl shadow-xl p-2 space-y-1 font-normal">
+                        <div className="flex items-center justify-between pb-1 border-b border-slate-100">
+                          <button
+                            type="button"
+                            onClick={() => col.setter([])}
+                            className="text-[11px] font-bold text-indigo-700 hover:underline"
+                          >
+                            All
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setOpenFilterCol(null)}
+                            className="text-[11px] text-slate-400 hover:text-slate-700"
+                          >
+                            Done
+                          </button>
+                        </div>
+                        <div className="max-h-48 overflow-y-auto space-y-0.5">
+                          {col.options.map((opt) => (
+                            <label key={opt} className="flex items-center gap-2 px-1.5 py-1 rounded hover:bg-slate-50 cursor-pointer text-xs text-slate-700">
+                              <input
+                                type="checkbox"
+                                checked={col.selected.includes(opt)}
+                                onChange={() => toggleMulti(col.selected, opt, col.setter)}
+                              />
+                              <span className="truncate">{opt}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </th>
+                ))}
                 <th className="px-3 py-2.5 font-semibold text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {leads.map((lead) => (
+              {filteredLeads.map((lead) => (
                 <tr key={lead.id} className="hover:bg-slate-50">
                   {isAdmin && (
                     <td className="px-3 py-2.5">
@@ -344,10 +430,13 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
                   </td>
                   <td
                     onClick={() => openLeadDetail(lead.id)}
-                    className="px-3 py-2.5 font-mono text-indigo-800 hover:text-indigo-600 cursor-pointer underline decoration-dotted"
+                    className="px-3 py-2.5 font-mono text-indigo-800 hover:text-indigo-600 cursor-pointer"
                     title="Click to view full details, call history & WhatsApp chat"
                   >
-                    {lead.mobile_number}
+                    <div className="underline decoration-dotted">{lead.mobile_number}</div>
+                    {lead.alternate_mobile && (
+                      <div className="text-[11px] text-slate-500">+ {lead.alternate_mobile}</div>
+                    )}
                   </td>
                   <td className="px-3 py-2.5">{lead.lead_source}</td>
                   <td className="px-3 py-2.5">
@@ -447,6 +536,15 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
                     setForm({ ...form, mobile_number: e.target.value });
                     checkDuplicate(e.target.value);
                   }}
+                  className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Alternate Mobile</label>
+                <input
+                  value={form.alternate_mobile}
+                  onChange={(e) => setForm({ ...form, alternate_mobile: e.target.value })}
+                  placeholder="Optional 2nd number"
                   className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg"
                 />
               </div>
@@ -574,6 +672,31 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
                       placeholder="City"
                       className="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white"
                     />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={editAltMobile}
+                      onChange={(e) => setEditAltMobile(e.target.value)}
+                      placeholder="Alternate / 2nd Mobile Number"
+                      className="flex-1 text-xs font-mono border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white"
+                    />
+                    {editAltMobile.trim().length >= 7 && detailData?.lead && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onCallLead({
+                            leadId: detailData.lead.id,
+                            customerName: detailData.lead.customer_name,
+                            phoneNumber: editAltMobile.trim(),
+                          })
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold"
+                      >
+                        <Phone className="w-3 h-3" />
+                        Call 2nd
+                      </button>
+                    )}
                   </div>
                   <div className="flex gap-2">
                     <input

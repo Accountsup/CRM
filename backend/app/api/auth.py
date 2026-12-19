@@ -6,7 +6,7 @@ from app.models.models import User, Role
 from app.schemas.schemas import LoginRequest, SetupAdminRequest, TokenResponse, UserOut
 from app.security.auth import (
     verify_password, hash_password, create_access_token,
-    get_current_user, check_rate_limit, record_login_attempt,
+    get_current_user, require_admin, check_rate_limit, record_login_attempt,
     log_audit, get_client_ip
 )
 
@@ -99,3 +99,25 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
 @router.get("/me", response_model=UserOut)
 def get_me(current_user: User = Depends(get_current_user)):
     return _user_to_out(current_user)
+
+
+@router.post("/impersonate/{user_id}", response_model=TokenResponse)
+def impersonate_staff(
+    user_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """Allow Admin to switch into a staff member's full dashboard view without needing their password."""
+    target = db.query(User).filter(User.id == user_id).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="Staff member not found.")
+    if not target.is_active:
+        raise HTTPException(status_code=400, detail="Cannot switch into a disabled account.")
+
+    log_audit(
+        db, admin.id, "IMPERSONATE_USER", "User", target.id,
+        f"Admin @{admin.username} switched to view @{target.username}", get_client_ip(request)
+    )
+    token = create_access_token(target.id, target.username, target.role.name)
+    return TokenResponse(access_token=token, user=_user_to_out(target))

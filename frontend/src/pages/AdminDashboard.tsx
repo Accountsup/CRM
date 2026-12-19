@@ -3,8 +3,9 @@ import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell
 } from 'recharts';
-import { Users, UserCheck, UserMinus, PhoneCall, CalendarClock, AlertTriangle, Flame, CheckCircle2, UserPlus, Activity, Eye, X, Smartphone, Download } from 'lucide-react';
+import { Users, UserCheck, UserMinus, PhoneCall, CalendarClock, AlertTriangle, Flame, CheckCircle2, UserPlus, Activity, Eye, X, Smartphone, Download, LogIn } from 'lucide-react';
 import { api } from '../services/api';
+import { useAuth } from '../contexts/AuthContext';
 
 const COLORS = ['#0f213d', '#059669', '#d97706', '#2563eb', '#dc2626', '#7c3aed'];
 
@@ -13,6 +14,7 @@ interface Props {
 }
 
 export const AdminDashboard: React.FC<Props> = ({ onNavigate }) => {
+  const { switchToStaff } = useAuth();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [staffDash, setStaffDash] = useState<any>(null);
@@ -164,13 +166,23 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate }) => {
                       {s.device_online ? 'Online' : 'Offline'}
                     </span>
                   </td>
-                  <td className="px-4 py-2.5 text-right">
+                  <td className="px-4 py-2.5 text-right space-x-1.5 whitespace-nowrap">
                     <button
                       onClick={() => openStaffDashboard(s.id)}
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold"
                     >
                       <Eye className="w-3.5 h-3.5" />
-                      View Dashboard
+                      Summary
+                    </button>
+                    <button
+                      onClick={async () => {
+                        await switchToStaff(s.id);
+                        onNavigate?.('dashboard');
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold"
+                    >
+                      <LogIn className="w-3.5 h-3.5" />
+                      Open Staff View
                     </button>
                   </td>
                 </tr>

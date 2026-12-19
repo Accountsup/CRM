@@ -7,6 +7,9 @@ interface AuthContextType {
   token: string | null;
   login: (token: string, user: User) => void;
   logout: () => void;
+  isImpersonating: boolean;
+  switchToStaff: (staffId: number) => Promise<void>;
+  returnToAdmin: () => void;
   loading: boolean;
 }
 
@@ -30,6 +33,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return localStorage.getItem('aman_crm_token');
   });
   const [loading, setLoading] = useState(true);
+  const [isImpersonating, setIsImpersonating] = useState<boolean>(
+    () => Boolean(localStorage.getItem('mo_crm_admin_backup_token'))
+  );
 
   useEffect(() => {
     if (token) {
@@ -60,12 +66,43 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const logout = () => {
     localStorage.removeItem('aman_crm_token');
     localStorage.removeItem('aman_crm_user');
+    localStorage.removeItem('mo_crm_admin_backup_token');
+    localStorage.removeItem('mo_crm_admin_backup_user');
+    setIsImpersonating(false);
     setToken(null);
     setUser(null);
   };
 
+  const switchToStaff = async (staffId: number) => {
+    if (!token || !user) return;
+    if (!localStorage.getItem('mo_crm_admin_backup_token')) {
+      localStorage.setItem('mo_crm_admin_backup_token', token);
+      localStorage.setItem('mo_crm_admin_backup_user', JSON.stringify(user));
+    }
+    const res = await api.post(`/api/auth/impersonate/${staffId}`);
+    localStorage.setItem('aman_crm_token', res.data.access_token);
+    localStorage.setItem('aman_crm_user', JSON.stringify(res.data.user));
+    setIsImpersonating(true);
+    setToken(res.data.access_token);
+    setUser(res.data.user);
+  };
+
+  const returnToAdmin = () => {
+    const adminToken = localStorage.getItem('mo_crm_admin_backup_token');
+    const adminUser = localStorage.getItem('mo_crm_admin_backup_user');
+    localStorage.removeItem('mo_crm_admin_backup_token');
+    localStorage.removeItem('mo_crm_admin_backup_user');
+    setIsImpersonating(false);
+    if (adminToken && adminUser) {
+      localStorage.setItem('aman_crm_token', adminToken);
+      localStorage.setItem('aman_crm_user', adminUser);
+      setToken(adminToken);
+      setUser(JSON.parse(adminUser));
+    }
+  };
+
   return (
-    <AuthContext.Provider value={{ user, token, login, logout, loading }}>
+    <AuthContext.Provider value={{ user, token, login, logout, isImpersonating, switchToStaff, returnToAdmin, loading }}>
       {children}
     </AuthContext.Provider>
   );

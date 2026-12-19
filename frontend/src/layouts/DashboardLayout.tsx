@@ -24,7 +24,7 @@ export const DashboardLayout: React.FC<Props> = ({
   onClearDiallerTarget,
   children,
 }) => {
-  const { user, logout } = useAuth();
+  const { user, logout, isImpersonating, returnToAdmin } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [dueReminder, setDueReminder] = useState<any | null>(null);
   const [dismissedIds, setDismissedIds] = useState<number[]>([]);
@@ -181,6 +181,22 @@ export const DashboardLayout: React.FC<Props> = ({
         </header>
 
         <main className="flex-1 p-4 lg:p-6 overflow-x-auto pb-24">
+          {isImpersonating && (
+            <div className="mb-4 bg-indigo-950 text-white rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow-sm">
+              <div className="text-xs font-medium">
+                Admin Preview Mode — Viewing full CRM as <strong>{user?.full_name}</strong> (@{user?.username})
+              </div>
+              <button
+                onClick={() => {
+                  returnToAdmin();
+                  onNavigate('dashboard');
+                }}
+                className="px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-indigo-950 text-xs font-bold transition"
+              >
+                ← Return to Admin
+              </button>
+            </div>
+          )}
           {dueReminder && (
             <div className="mb-4 bg-amber-50 border border-amber-300 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 shadow-sm">
               <div className="flex items-center gap-2.5 text-xs text-amber-950">

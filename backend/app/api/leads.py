@@ -513,3 +513,109 @@ def google_sheet_webhook(
     db.commit()
     db.refresh(lead)
     return {"status": "created", "lead_id": lead.id, "assigned_to_id": assigned_id}
+
+
+@router.post("/google-sheet-sync")
+def google_sheet_full_sync(
+    payload: dict,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Sync one staff tab (e.g. Staff1..Staff4).
+    - Adds/updates rows from the sheet for that staff member.
+    - Removes untouched 'Google Sheet' leads (status='New', no calls, no follow-ups, no remarks)
+      that were deleted/cleared from that staff tab.
+    - Keeps every lead that has been called, followed up, saved with remarks, or status changed.
+    """
+    import os
+    from app.config import settings
+
+    expected = os.environ.get("GOOGLE_SHEET_SECRET") or settings.SECRET_KEY
+    provided = request.headers.get("X-Webhook-Secret", "")
+    if not provided or provided != expected:
+        raise HTTPException(status_code=401, detail="Invalid webhook secret.")
+
+    assigned_username = str(payload.get("assigned_username") or "").strip().lower()
+    if not assigned_username:
+        raise HTTPException(status_code=400, detail="assigned_username is required.")
+
+    staff = db.query(User).filter(User.username == assigned_username).first()
+    if not staff:
+        raise HTTPException(status_code=404, detail=f"Staff user '{assigned_username}' not found.")
+
+    rows = payload.get("rows") or []
+    sheet_digits: set[str] = set()
+    all_leads = db.query(Lead).all()
+    by_digits: dict[str, Lead] = {}
+    for l in all_leads:
+        d = _normalize_digits(l.mobile_number)
+        if d:
+            by_digits[d] = l
+
+    created = 0
+    updated = 0
+    for r in rows:
+        name = str(r.get("customer_name") or "").strip()
+        mobile = str(r.get("mobile_number") or "").strip()
+        digits = _normalize_digits(mobile)
+        if not name or len(digits) < 7:
+            continue
+        sheet_digits.add(digits)
+        existing = by_digits.get(digits)
+        if existing:
+            changed = False
+            if existing.customer_name != name:
+                existing.customer_name = name
+                changed = True
+            city_val = str(r.get("city") or "").strip()
+            if city_val and existing.city != city_val:
+                existing.city = city_val
+                changed = True
+            prod_val = str(r.get("product_interest") or "").strip()
+            if prod_val and existing.product_interest != prod_val:
+                existing.product_interest = prod_val
+                changed = True
+            if existing.lead_status == "New" and existing.assigned_to_id != staff.id:
+                existing.assigned_to_id = staff.id
+                changed = True
+            if changed:
+                updated += 1
+        else:
+            lead = Lead(
+                customer_name=name,
+                mobile_number=mobile,
+                city=str(r.get("city") or "").strip() or None,
+                product_interest=str(r.get("product_interest") or "").strip() or None,
+                lead_source="Google Sheet",
+                lead_status="New",
+                assigned_to_id=staff.id,
+            )
+            db.add(lead)
+            db.flush()
+            by_digits[digits] = lead
+            created += 1
+
+    # Remove untouched 'Google Sheet' leads for this staff member that are no longer in the sheet
+    deleted = 0
+    staff_sheet_leads = (
+        db.query(Lead)
+        .filter(
+            Lead.lead_source == "Google Sheet",
+            Lead.assigned_to_id == staff.id,
+            Lead.lead_status == "New",
+        )
+        .all()
+    )
+    for l in staff_sheet_leads:
+        d = _normalize_digits(l.mobile_number)
+        if d in sheet_digits:
+            continue
+        has_calls = db.query(CallRequest).filter(CallRequest.lead_id == l.id).first() is not None
+        has_followups = db.query(FollowUp).filter(FollowUp.lead_id == l.id).first() is not None
+        has_remarks = db.query(LeadRemark).filter(LeadRemark.lead_id == l.id).first() is not None
+        if not has_calls and not has_followups and not has_remarks:
+            db.delete(l)
+            deleted += 1
+
+    db.commit()
+    return {"status": "synced", "staff": staff.username, "created": created, "updated": updated, "deleted": deleted}

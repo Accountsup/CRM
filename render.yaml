@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: aman-crm-backend
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt && pip install psycopg2-binary
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: aman-crm-db
+          property: connectionString
+      - key: AMAN_CRM_SECRET_KEY
+        generateValue: true
+
+  - type: web
+    name: aman-crm-frontend
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm install && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: VITE_API_URL
+        fromService:
+          type: web
+          name: aman-crm-backend
+          property: url
+
+databases:
+  - name: aman-crm-db
+    plan: free

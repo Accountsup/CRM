@@ -1,0 +1,333 @@
+import csv
+import io
+from datetime import datetime, timezone
+from typing import Optional
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile, File
+from fastapi.responses import StreamingResponse
+from sqlalchemy.orm import Session
+from sqlalchemy import or_
+import openpyxl
+
+from app.database.session import get_db
+from app.models.models import Lead, LeadAssignment, LeadRemark, FollowUp, CallRequest, User
+from app.schemas.schemas import LeadCreate, LeadUpdate, LeadOut, LeadAssignRequest, LeadRemarkCreate
+from app.security.auth import get_current_user, require_admin, log_audit, get_client_ip
+
+router = APIRouter(prefix="/api/leads", tags=["Leads"])
+
+
+def _lead_to_out(lead: Lead) -> LeadOut:
+    return LeadOut(
+        id=lead.id,
+        customer_name=lead.customer_name,
+        mobile_number=lead.mobile_number,
+        alternate_mobile=lead.alternate_mobile,
+        email=lead.email,
+        city=lead.city,
+        state=lead.state,
+        address=lead.address,
+        lead_source=lead.lead_source,
+        campaign_name=lead.campaign_name,
+        product_interest=lead.product_interest,
+        lead_priority=lead.lead_priority,
+        lead_status=lead.lead_status,
+        assigned_to_id=lead.assigned_to_id,
+        assigned_to_name=lead.assigned_to.full_name if lead.assigned_to else None,
+        last_contact_date=lead.last_contact_date,
+        next_followup_date=lead.next_followup_date,
+        next_followup_time=lead.next_followup_time,
+        remarks=lead.remarks,
+        created_at=lead.created_at,
+        updated_at=lead.updated_at,
+    )
+
+
+def _check_lead_access(lead: Lead, user: User):
+    if user.role.name != "ADMIN" and lead.assigned_to_id != user.id:
+        raise HTTPException(status_code=403, detail="You do not have permission to access this lead.")
+
+
+@router.get("", response_model=list[LeadOut])
+def list_leads(
+    search: Optional[str] = None,
+    source: Optional[str] = None,
+    status: Optional[str] = None,
+    priority: Optional[str] = None,
+    assigned_to_id: Optional[int] = None,
+    unassigned_only: bool = False,
+    sort_by: str = Query(default="created_at"),
+    sort_dir: str = Query(default="desc"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    query = db.query(Lead)
+    if current_user.role.name != "ADMIN":
+        query = query.filter(Lead.assigned_to_id == current_user.id)
+    else:
+        if unassigned_only:
+            query = query.filter(Lead.assigned_to_id.is_(None))
+        elif assigned_to_id is not None:
+            query = query.filter(Lead.assigned_to_id == assigned_to_id)
+
+    if search:
+        term = f"%{search.strip()}%"
+        query = query.filter(
+            or_(
+                Lead.customer_name.ilike(term),
+                Lead.mobile_number.ilike(term),
+                Lead.alternate_mobile.ilike(term),
+                Lead.city.ilike(term),
+            )
+        )
+    if source:
+        query = query.filter(Lead.lead_source == source)
+    if status:
+        query = query.filter(Lead.lead_status == status)
+    if priority:
+        query = query.filter(Lead.lead_priority == priority)
+
+    sort_col = getattr(Lead, sort_by, Lead.created_at)
+    query = query.order_by(sort_col.asc() if sort_dir == "asc" else sort_col.desc())
+    return [_lead_to_out(l) for l in query.all()]
+
+
+@router.get("/check-duplicate")
+def check_duplicate(mobile: str, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    cleaned = mobile.strip()
+    existing = db.query(Lead).filter(Lead.mobile_number == cleaned).all()
+    return {
+        "is_duplicate": len(existing) > 0,
+        "count": len(existing),
+        "leads": [{"id": l.id, "customer_name": l.customer_name, "lead_status": l.lead_status} for l in existing],
+    }
+
+
+@router.post("", response_model=LeadOut, status_code=201)
+def create_lead(payload: LeadCreate, request: Request, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    assigned_id = payload.assigned_to_id
+    if current_user.role.name != "ADMIN":
+        # Staff-created leads are assigned to themselves
+        assigned_id = current_user.id
+
+    lead = Lead(
+        customer_name=payload.customer_name.strip(),
+        mobile_number=payload.mobile_number.strip(),
+        alternate_mobile=payload.alternate_mobile,
+        email=payload.email,
+        city=payload.city,
+        state=payload.state,
+        address=payload.address,
+        lead_source=payload.lead_source,
+        campaign_name=payload.campaign_name,
+        product_interest=payload.product_interest,
+        lead_priority=payload.lead_priority,
+        lead_status=payload.lead_status,
+        assigned_to_id=assigned_id,
+        next_followup_date=payload.next_followup_date,
+        next_followup_time=payload.next_followup_time,
+        remarks=payload.remarks,
+        created_by_id=current_user.id,
+        updated_by_id=current_user.id,
+    )
+    db.add(lead)
+    db.commit()
+    db.refresh(lead)
+    log_audit(db, current_user.id, "CREATE_LEAD", "Lead", lead.id, f"{lead.customer_name} ({lead.mobile_number})", get_client_ip(request))
+    return _lead_to_out(lead)
+
+
+@router.get("/{lead_id}")
+def get_lead_detail(lead_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    lead = db.query(Lead).filter(Lead.id == lead_id).first()
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found.")
+    _check_lead_access(lead, current_user)
+
+    remarks = db.query(LeadRemark).filter(LeadRemark.lead_id == lead.id).order_by(LeadRemark.created_at.desc()).all()
+    assignments = db.query(LeadAssignment).filter(LeadAssignment.lead_id == lead.id).order_by(LeadAssignment.assigned_at.desc()).all()
+    followups = db.query(FollowUp).filter(FollowUp.lead_id == lead.id).order_by(FollowUp.followup_date.desc()).all()
+    calls = db.query(CallRequest).filter(CallRequest.lead_id == lead.id).order_by(CallRequest.requested_at.desc()).all()
+
+    return {
+        "lead": _lead_to_out(lead),
+        "remarks": [
+            {"id": r.id, "remark": r.remark, "user_id": r.user_id, "created_at": r.created_at}
+            for r in remarks
+        ],
+        "assignments": [
+            {
+                "id": a.id,
+                "previous_user_id": a.previous_user_id,
+                "new_user_id": a.new_user_id,
+                "assigned_by_id": a.assigned_by_id,
+                "remarks": a.remarks,
+                "assigned_at": a.assigned_at,
+            }
+            for a in assignments
+        ],
+        "followups": [
+            {
+                "id": f.id,
+                "followup_date": f.followup_date,
+                "followup_time": f.followup_time,
+                "followup_type": f.followup_type,
+                "remarks": f.remarks,
+                "is_completed": f.is_completed,
+            }
+            for f in followups
+        ],
+        "calls": [
+            {
+                "id": c.id,
+                "request_uid": c.request_uid,
+                "phone_number": c.phone_number,
+                "status": c.status,
+                "requested_at": c.requested_at,
+                "outcome": c.call_log.outcome if c.call_log else None,
+                "remarks": c.call_log.remarks if c.call_log else None,
+            }
+            for c in calls
+        ],
+    }
+
+
+@router.patch("/{lead_id}", response_model=LeadOut)
+def update_lead(lead_id: int, payload: LeadUpdate, request: Request, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    lead = db.query(Lead).filter(Lead.id == lead_id).first()
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found.")
+    _check_lead_access(lead, current_user)
+
+    update_data = payload.model_dump(exclude_unset=True)
+    for field, value in update_data.items():
+        setattr(lead, field, value)
+    lead.updated_by_id = current_user.id
+    db.commit()
+    db.refresh(lead)
+    log_audit(db, current_user.id, "UPDATE_LEAD", "Lead", lead.id, f"Updated fields: {list(update_data.keys())}", get_client_ip(request))
+    return _lead_to_out(lead)
+
+
+@router.delete("/{lead_id}")
+def delete_lead(lead_id: int, request: Request, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    lead = db.query(Lead).filter(Lead.id == lead_id).first()
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found.")
+    name = lead.customer_name
+    db.delete(lead)
+    db.commit()
+    log_audit(db, admin.id, "DELETE_LEAD", "Lead", lead_id, f"Deleted lead {name}", get_client_ip(request))
+    return {"message": "Lead deleted successfully."}
+
+
+@router.post("/assign")
+def assign_leads(payload: LeadAssignRequest, request: Request, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    if payload.assigned_to_id is not None:
+        target_user = db.query(User).filter(User.id == payload.assigned_to_id, User.is_active == True).first()
+        if not target_user:
+            raise HTTPException(status_code=404, detail="Target staff member not found or inactive.")
+
+    updated_count = 0
+    for lid in payload.lead_ids:
+        lead = db.query(Lead).filter(Lead.id == lid).first()
+        if not lead:
+            continue
+        prev_id = lead.assigned_to_id
+        lead.assigned_to_id = payload.assigned_to_id
+        lead.updated_by_id = admin.id
+        db.add(LeadAssignment(
+            lead_id=lead.id,
+            previous_user_id=prev_id,
+            new_user_id=payload.assigned_to_id,
+            assigned_by_id=admin.id,
+            remarks=payload.remarks,
+        ))
+        updated_count += 1
+
+    db.commit()
+    log_audit(
+        db, admin.id, "ASSIGN_LEADS", "Lead", ",".join(map(str, payload.lead_ids)),
+        f"Assigned {updated_count} leads to user_id={payload.assigned_to_id}", get_client_ip(request)
+    )
+    return {"message": f"Updated assignment for {updated_count} lead(s)."}
+
+
+@router.post("/{lead_id}/remarks")
+def add_remark(lead_id: int, payload: LeadRemarkCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    lead = db.query(Lead).filter(Lead.id == lead_id).first()
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found.")
+    _check_lead_access(lead, current_user)
+
+    remark = LeadRemark(lead_id=lead.id, user_id=current_user.id, remark=payload.remark.strip())
+    lead.remarks = payload.remark.strip()
+    lead.last_contact_date = datetime.now(timezone.utc)
+    db.add(remark)
+    db.commit()
+    return {"message": "Remark added."}
+
+
+@router.post("/import")
+async def import_leads(file: UploadFile = File(...), request: Request = None, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    content = await file.read()
+    filename = (file.filename or "").lower()
+    rows = []
+
+    if filename.endswith(".csv"):
+        text = content.decode("utf-8-sig", errors="replace")
+        reader = csv.DictReader(io.StringIO(text))
+        rows = list(reader)
+    elif filename.endswith(".xlsx"):
+        wb = openpyxl.load_workbook(io.BytesIO(content), read_only=True)
+        ws = wb.active
+        headers = [str(cell.value).strip() if cell.value is not None else "" for cell in next(ws.iter_rows(min_row=1, max_row=1))]
+        for row in ws.iter_rows(min_row=2, values_only=True):
+            rows.append(dict(zip(headers, row)))
+    else:
+        raise HTTPException(status_code=400, detail="Unsupported file format. Upload .csv or .xlsx")
+
+    imported = 0
+    for r in rows:
+        name = str(r.get("customer_name") or r.get("Customer Name") or r.get("Name") or "").strip()
+        mobile = str(r.get("mobile_number") or r.get("Mobile Number") or r.get("Phone") or "").strip()
+        if not name or not mobile:
+            continue
+        lead = Lead(
+            customer_name=name,
+            mobile_number=mobile,
+            email=str(r.get("email") or r.get("Email") or "").strip() or None,
+            city=str(r.get("city") or r.get("City") or "").strip() or None,
+            lead_source=str(r.get("lead_source") or r.get("Lead Source") or "Manual").strip() or "Manual",
+            product_interest=str(r.get("product_interest") or r.get("Product Interest") or "").strip() or None,
+            lead_priority=str(r.get("lead_priority") or r.get("Priority") or "Medium").strip() or "Medium",
+            lead_status=str(r.get("lead_status") or r.get("Status") or "New").strip() or "New",
+            created_by_id=admin.id,
+            updated_by_id=admin.id,
+        )
+        db.add(lead)
+        imported += 1
+
+    db.commit()
+    log_audit(db, admin.id, "IMPORT_LEADS", "Lead", None, f"Imported {imported} leads from {file.filename}", get_client_ip(request) if request else None)
+    return {"imported": imported}
+
+
+@router.get("/export/csv")
+def export_leads_csv(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    leads = db.query(Lead).order_by(Lead.id.desc()).all()
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["ID", "Customer Name", "Mobile Number", "Email", "City", "Source", "Priority", "Status", "Assigned To", "Created At"])
+    for l in leads:
+        writer.writerow([
+            l.id, l.customer_name, l.mobile_number, l.email or "", l.city or "",
+            l.lead_source, l.lead_priority, l.lead_status,
+            l.assigned_to.full_name if l.assigned_to else "Unassigned",
+            l.created_at.isoformat(),
+        ])
+    output.seek(0)
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=aman_crm_leads.csv"},
+    )

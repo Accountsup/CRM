@@ -461,16 +461,31 @@ def google_sheet_webhook(
         raise HTTPException(status_code=400, detail="customer_name and valid mobile_number are required.")
 
     digits = _normalize_digits(mobile)
-    for l in db.query(Lead).all():
-        if _normalize_digits(l.mobile_number) == digits:
-            return {"status": "duplicate", "lead_id": l.id}
-
     assigned_id = None
     assigned_username = str(payload.get("assigned_username") or "").strip().lower()
     if assigned_username:
         u = db.query(User).filter(User.username == assigned_username, User.is_active == True).first()
         if u:
             assigned_id = u.id
+
+    existing_lead = None
+    for l in db.query(Lead).all():
+        if _normalize_digits(l.mobile_number) == digits:
+            existing_lead = l
+            break
+
+    if existing_lead:
+        existing_lead.customer_name = name
+        city_val = str(payload.get("city") or "").strip()
+        if city_val:
+            existing_lead.city = city_val
+        prod_val = str(payload.get("product_interest") or "").strip()
+        if prod_val:
+            existing_lead.product_interest = prod_val
+        if assigned_id is not None:
+            existing_lead.assigned_to_id = assigned_id
+        db.commit()
+        return {"status": "updated", "lead_id": existing_lead.id, "assigned_to_id": existing_lead.assigned_to_id}
 
     if assigned_id is None:
         staff_role = db.query(Role).filter(Role.name == "STAFF").first()

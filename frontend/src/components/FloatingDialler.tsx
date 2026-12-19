@@ -176,7 +176,8 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
   }
 
   return (
-    <div className="fixed bottom-5 right-5 z-50 w-72 rounded-2xl bg-zinc-700/95 backdrop-blur-md text-white shadow-2xl border border-zinc-500/40 overflow-hidden">
+    <>
+    <div className="fixed bottom-5 right-5 z-40 w-72 rounded-2xl bg-zinc-800/95 text-white shadow-2xl border border-zinc-500/40 overflow-hidden">
       {/* Header */}
       <div className="bg-zinc-800/90 text-white px-3.5 py-2.5 flex items-center justify-between border-b border-zinc-600/50">
         <div className="flex items-center gap-2 min-w-0">
@@ -291,116 +292,6 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
             </button>
           </div>
 
-          {/* Exotel-Style Post-Call Disposition Popup */}
-          {callRequestId && showDisposition && (
-            <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-              <div className="w-full max-w-md bg-white text-slate-900 rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
-                <div className="bg-indigo-950 text-white px-5 py-3.5 flex items-center justify-between">
-                  <div>
-                    <div className="text-sm font-bold">Call Disposition</div>
-                    <div className="text-[11px] text-indigo-200">
-                      {customerName || phone} • {phone}
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => setShowDisposition(false)}
-                    className="text-xs px-2 py-1 rounded bg-white/10 hover:bg-white/20"
-                  >
-                    Minimize
-                  </button>
-                </div>
-
-                <div className="p-5 space-y-4">
-                  {/* Save Unknown Contact Option */}
-                  {(!customerName || customerName.startsWith('Unknown (')) && (
-                    <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 space-y-2">
-                      <div className="text-xs font-bold text-amber-900">
-                        Save Unknown Number as Contact (Optional)
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <input
-                          type="text"
-                          value={saveName}
-                          onChange={(e) => setSaveName(e.target.value)}
-                          placeholder="Customer Full Name"
-                          className="text-xs border border-amber-300 rounded-lg px-2.5 py-1.5 bg-white"
-                        />
-                        <input
-                          type="text"
-                          value={saveCity}
-                          onChange={(e) => setSaveCity(e.target.value)}
-                          placeholder="City (optional)"
-                          className="text-xs border border-amber-300 rounded-lg px-2.5 py-1.5 bg-white"
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Quick Disposition Buttons */}
-                  <div>
-                    <div className="text-xs font-semibold text-slate-700 mb-2">Select Call Disposition</div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {OUTCOMES.map((o) => (
-                        <button
-                          key={o}
-                          type="button"
-                          onClick={() => setOutcome(o)}
-                          className={`px-2.5 py-2 rounded-lg text-xs font-semibold border transition text-left ${
-                            outcome === o
-                              ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
-                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          {o}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Remarks</label>
-                    <textarea
-                      rows={2}
-                      value={remarks}
-                      onChange={(e) => setRemarks(e.target.value)}
-                      placeholder="Write call notes..."
-                      className="w-full text-xs border border-slate-200 rounded-lg px-3 py-2"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Next Follow-up Date (Optional)</label>
-                    <input
-                      type="date"
-                      value={nextFollowup}
-                      onChange={(e) => setNextFollowup(e.target.value)}
-                      className="w-full text-xs border border-slate-200 rounded-lg px-3 py-2"
-                    />
-                  </div>
-
-                  <div className="flex justify-end gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setShowDisposition(false)}
-                      className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg"
-                    >
-                      Later
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleSaveOutcome}
-                      disabled={loading}
-                      className="flex items-center gap-1.5 px-4 py-2 bg-indigo-950 hover:bg-indigo-900 text-white text-xs font-semibold rounded-lg"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      {saveName.trim() ? 'Save Contact & Disposition' : 'Save Disposition'}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
           {/* Compact Outcome Bar when minimized */}
           {callRequestId && !showDisposition && (
             <button
@@ -414,5 +305,116 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
         </div>
       )}
     </div>
+
+    {/* Exotel-Style Post-Call Disposition Popup (Full-Screen Portal-Safe) */}
+    {callRequestId && showDisposition && (
+      <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div className="w-full max-w-md max-h-[90vh] flex flex-col bg-white text-slate-900 rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
+          <div className="bg-indigo-950 text-white px-5 py-3.5 flex items-center justify-between shrink-0">
+            <div>
+              <div className="text-sm font-bold">Call Disposition</div>
+              <div className="text-[11px] text-indigo-200">
+                {customerName || phone} • {phone}
+              </div>
+            </div>
+            <button
+              onClick={() => setShowDisposition(false)}
+              className="text-xs px-2 py-1 rounded bg-white/10 hover:bg-white/20"
+            >
+              Minimize
+            </button>
+          </div>
+
+          <div className="p-5 space-y-4 overflow-y-auto flex-1">
+            {/* Save Unknown Contact Option */}
+            {(!customerName || customerName.startsWith('Unknown (')) && (
+              <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 space-y-2">
+                <div className="text-xs font-bold text-amber-900">
+                  Save Unknown Number as Contact (Optional)
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={saveName}
+                    onChange={(e) => setSaveName(e.target.value)}
+                    placeholder="Customer Full Name"
+                    className="text-xs border border-amber-300 rounded-lg px-2.5 py-1.5 bg-white"
+                  />
+                  <input
+                    type="text"
+                    value={saveCity}
+                    onChange={(e) => setSaveCity(e.target.value)}
+                    placeholder="City (optional)"
+                    className="text-xs border border-amber-300 rounded-lg px-2.5 py-1.5 bg-white"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Quick Disposition Buttons */}
+            <div>
+              <div className="text-xs font-semibold text-slate-700 mb-2">Select Call Disposition</div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {OUTCOMES.map((o) => (
+                  <button
+                    key={o}
+                    type="button"
+                    onClick={() => setOutcome(o)}
+                    className={`px-2.5 py-2 rounded-lg text-xs font-semibold border transition text-left ${
+                      outcome === o
+                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {o}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Remarks</label>
+              <textarea
+                rows={2}
+                value={remarks}
+                onChange={(e) => setRemarks(e.target.value)}
+                placeholder="Write call notes..."
+                className="w-full text-xs border border-slate-200 rounded-lg px-3 py-2"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Next Follow-up Date (Optional)</label>
+              <input
+                type="date"
+                value={nextFollowup}
+                onChange={(e) => setNextFollowup(e.target.value)}
+                className="w-full text-xs border border-slate-200 rounded-lg px-3 py-2"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowDisposition(false)}
+                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg"
+              >
+                Later
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveOutcome}
+                disabled={loading}
+                className="flex items-center gap-1.5 px-4 py-2 bg-indigo-950 hover:bg-indigo-900 text-white text-xs font-semibold rounded-lg"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                {saveName.trim() ? 'Save Contact & Disposition' : 'Save Disposition'}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    )}
+    </>
   );
 };

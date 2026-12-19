@@ -55,15 +55,15 @@ export const DashboardLayout: React.FC<Props> = ({
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="px-4 py-3.5 border-b border-slate-200 flex items-center justify-between">
-          <div className="flex items-center gap-2">
+        <div className="px-3 py-2.5 border-b border-slate-200 flex items-center justify-between overflow-hidden">
+          <div className="flex-1 flex items-center justify-center overflow-hidden">
             <img
               src="./motilal-oswal-logo.png"
               alt="Motilal Oswal"
-              className="h-9 object-contain"
+              className="h-14 w-auto object-contain scale-125"
             />
           </div>
-          <button onClick={() => setSidebarOpen(false)} className="lg:hidden text-slate-500">
+          <button onClick={() => setSidebarOpen(false)} className="lg:hidden text-slate-500 shrink-0">
             <X className="w-5 h-5" />
           </button>
         </div>

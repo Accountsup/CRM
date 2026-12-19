@@ -338,6 +338,18 @@ def _normalize_digits(phone: str) -> str:
     return digits[-10:] if len(digits) >= 10 else digits
 
 
+def _split_phones(raw: str) -> tuple[str, Optional[str]]:
+    """Handle cells with two numbers like '9846941370 9810273460' or '9846941370, 9810273460'."""
+    import re
+    parts = [p.strip() for p in re.split(r"[,;/\s]+", (raw or "").strip()) if sum(ch.isdigit() for ch in p) >= 7]
+    if not parts:
+        cleaned = (raw or "").strip()[:20]
+        return cleaned, None
+    primary = parts[0][:20]
+    alt = parts[1][:20] if len(parts) > 1 else None
+    return primary, alt
+
+
 @router.post("/sync-phone")
 def sync_phone_contacts_and_calls(
     payload: PhoneSyncRequest,
@@ -455,8 +467,9 @@ def google_sheet_webhook(
     if not provided or provided != expected:
         raise HTTPException(status_code=401, detail="Invalid webhook secret.")
 
-    name = str(payload.get("customer_name") or "").strip()
-    mobile = str(payload.get("mobile_number") or "").strip()
+    name = str(payload.get("customer_name") or "").strip()[:150]
+    raw_mobile = str(payload.get("mobile_number") or "").strip()
+    mobile, alt_mobile = _split_phones(raw_mobile)
     if not name or len(_normalize_digits(mobile)) < 7:
         raise HTTPException(status_code=400, detail="customer_name and valid mobile_number are required.")
 
@@ -503,8 +516,9 @@ def google_sheet_webhook(
     lead = Lead(
         customer_name=name,
         mobile_number=mobile,
-        city=str(payload.get("city") or "").strip() or None,
-        product_interest=str(payload.get("product_interest") or "").strip() or None,
+        alternate_mobile=alt_mobile,
+        city=str(payload.get("city") or "").strip()[:80] or None,
+        product_interest=str(payload.get("product_interest") or "").strip()[:120] or None,
         lead_source="Google Sheet",
         lead_status="New",
         assigned_to_id=assigned_id,
@@ -555,8 +569,9 @@ def google_sheet_full_sync(
     created = 0
     updated = 0
     for r in rows:
-        name = str(r.get("customer_name") or "").strip()
-        mobile = str(r.get("mobile_number") or "").strip()
+        name = str(r.get("customer_name") or "").strip()[:150]
+        raw_mobile = str(r.get("mobile_number") or "").strip()
+        mobile, alt_mobile = _split_phones(raw_mobile)
         digits = _normalize_digits(mobile)
         if not name or len(digits) < 7:
             continue
@@ -567,11 +582,14 @@ def google_sheet_full_sync(
             if existing.customer_name != name:
                 existing.customer_name = name
                 changed = True
-            city_val = str(r.get("city") or "").strip()
+            if alt_mobile and existing.alternate_mobile != alt_mobile:
+                existing.alternate_mobile = alt_mobile
+                changed = True
+            city_val = str(r.get("city") or "").strip()[:80]
             if city_val and existing.city != city_val:
                 existing.city = city_val
                 changed = True
-            prod_val = str(r.get("product_interest") or "").strip()
+            prod_val = str(r.get("product_interest") or "").strip()[:120]
             if prod_val and existing.product_interest != prod_val:
                 existing.product_interest = prod_val
                 changed = True
@@ -584,8 +602,9 @@ def google_sheet_full_sync(
             lead = Lead(
                 customer_name=name,
                 mobile_number=mobile,
-                city=str(r.get("city") or "").strip() or None,
-                product_interest=str(r.get("product_interest") or "").strip() or None,
+                alternate_mobile=alt_mobile,
+                city=str(r.get("city") or "").strip()[:80] or None,
+                product_interest=str(r.get("product_interest") or "").strip()[:120] or None,
                 lead_source="Google Sheet",
                 lead_status="New",
                 assigned_to_id=staff.id,

@@ -3,14 +3,24 @@ import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell
 } from 'recharts';
-import { Users, UserCheck, UserMinus, PhoneCall, CalendarClock, AlertTriangle, Flame, CheckCircle2, UserPlus, Activity } from 'lucide-react';
+import { Users, UserCheck, UserMinus, PhoneCall, CalendarClock, AlertTriangle, Flame, CheckCircle2, UserPlus, Activity, Eye, X, Smartphone } from 'lucide-react';
 import { api } from '../services/api';
 
 const COLORS = ['#0f213d', '#059669', '#d97706', '#2563eb', '#dc2626', '#7c3aed'];
 
-export const AdminDashboard: React.FC = () => {
+interface Props {
+  onNavigate?: (page: string) => void;
+}
+
+export const AdminDashboard: React.FC<Props> = ({ onNavigate }) => {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [staffDash, setStaffDash] = useState<any>(null);
+
+  const openStaffDashboard = async (staffId: number) => {
+    const res = await api.get(`/api/dashboard/staff/${staffId}`);
+    setStaffDash(res.data);
+  };
 
   useEffect(() => {
     api.get('/api/dashboard/admin')
@@ -23,16 +33,16 @@ export const AdminDashboard: React.FC = () => {
 
   const c = data.cards;
   const cards = [
-    { label: 'Total Leads', value: c.total_leads, icon: Users, color: 'text-navy-800' },
-    { label: 'Unassigned Leads', value: c.unassigned_leads, icon: UserMinus, color: 'text-amber-600' },
-    { label: 'Assigned Leads', value: c.assigned_leads, icon: UserCheck, color: 'text-blue-600' },
-    { label: 'Added Today', value: c.leads_added_today, icon: UserPlus, color: 'text-emerald-600' },
-    { label: 'Calls Today', value: c.calls_today, icon: PhoneCall, color: 'text-indigo-600' },
-    { label: 'Follow-ups Today', value: c.followups_due_today, icon: CalendarClock, color: 'text-sky-600' },
-    { label: 'Overdue Follow-ups', value: c.overdue_followups, icon: AlertTriangle, color: 'text-rose-600' },
-    { label: 'Hot Leads', value: c.hot_leads, icon: Flame, color: 'text-orange-600' },
-    { label: 'Converted Leads', value: c.converted_leads, icon: CheckCircle2, color: 'text-emerald-700' },
-    { label: 'Active Staff', value: c.active_staff, icon: Activity, color: 'text-navy-700' },
+    { label: 'Total Leads', value: c.total_leads, icon: Users, color: 'text-navy-800', target: 'leads' },
+    { label: 'Unassigned Leads', value: c.unassigned_leads, icon: UserMinus, color: 'text-amber-600', target: 'unassigned' },
+    { label: 'Assigned Leads', value: c.assigned_leads, icon: UserCheck, color: 'text-blue-600', target: 'leads' },
+    { label: 'Added Today', value: c.leads_added_today, icon: UserPlus, color: 'text-emerald-600', target: 'leads' },
+    { label: 'Calls Today', value: c.calls_today, icon: PhoneCall, color: 'text-indigo-600', target: 'calls' },
+    { label: 'Follow-ups Today', value: c.followups_due_today, icon: CalendarClock, color: 'text-sky-600', target: 'followups' },
+    { label: 'Overdue Follow-ups', value: c.overdue_followups, icon: AlertTriangle, color: 'text-rose-600', target: 'followups' },
+    { label: 'Hot Leads', value: c.hot_leads, icon: Flame, color: 'text-orange-600', target: 'hot' },
+    { label: 'Converted Leads', value: c.converted_leads, icon: CheckCircle2, color: 'text-emerald-700', target: 'leads' },
+    { label: 'Active Staff', value: c.active_staff, icon: Activity, color: 'text-navy-700', target: 'staff' },
   ];
 
   return (
@@ -42,13 +52,18 @@ export const AdminDashboard: React.FC = () => {
         {cards.map((card) => {
           const Icon = card.icon;
           return (
-            <div key={card.label} className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+            <button
+              type="button"
+              key={card.label}
+              onClick={() => onNavigate?.(card.target)}
+              className="text-left bg-white rounded-xl border border-slate-200 p-4 shadow-sm hover:shadow-md hover:border-indigo-300 transition cursor-pointer"
+            >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-slate-500">{card.label}</span>
                 <Icon className={`w-4 h-4 ${card.color}`} />
               </div>
               <div className="text-2xl font-bold text-slate-900 mt-2">{card.value}</div>
-            </div>
+            </button>
           );
         })}
       </div>
@@ -111,6 +126,7 @@ export const AdminDashboard: React.FC = () => {
                 <th className="px-4 py-2.5 font-semibold">Pending Follow-ups</th>
                 <th className="px-4 py-2.5 font-semibold">Converted</th>
                 <th className="px-4 py-2.5 font-semibold">Android Device</th>
+                <th className="px-4 py-2.5 font-semibold text-right">Dashboard</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -129,11 +145,20 @@ export const AdminDashboard: React.FC = () => {
                       {s.device_online ? 'Online' : 'Offline'}
                     </span>
                   </td>
+                  <td className="px-4 py-2.5 text-right">
+                    <button
+                      onClick={() => openStaffDashboard(s.id)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      View Dashboard
+                    </button>
+                  </td>
                 </tr>
               ))}
               {data.staff_activity.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-6 text-center text-slate-400">
+                  <td colSpan={8} className="px-4 py-6 text-center text-slate-400">
                     No staff accounts created yet. Go to Staff & Devices to add staff.
                   </td>
                 </tr>
@@ -142,6 +167,53 @@ export const AdminDashboard: React.FC = () => {
           </table>
         </div>
       </div>
+
+      {/* Admin View Staff Dashboard Modal */}
+      {staffDash && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="bg-indigo-950 text-white px-5 py-3.5 flex items-center justify-between">
+              <div>
+                <div className="text-sm font-bold">{staffDash.staff?.full_name} — Staff Dashboard</div>
+                <div className="text-[11px] text-indigo-200">@{staffDash.staff?.username}</div>
+              </div>
+              <button onClick={() => setStaffDash(null)} className="p-1 rounded hover:bg-white/10">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              <div className="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl p-3">
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+                  <Smartphone className={`w-4 h-4 ${staffDash.device_online ? 'text-emerald-600' : 'text-slate-400'}`} />
+                  Android Calling Device
+                </div>
+                <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                  staffDash.device_online ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
+                }`}>
+                  {staffDash.device_online ? 'Connected' : 'Offline'}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {[
+                  { label: 'Total Leads', val: staffDash.cards.my_total_leads },
+                  { label: 'New Leads', val: staffDash.cards.new_leads },
+                  { label: 'Interested', val: staffDash.cards.interested_leads },
+                  { label: 'Hot Leads', val: staffDash.cards.hot_leads },
+                  { label: 'Follow-ups Today', val: staffDash.cards.followups_today },
+                  { label: 'Overdue', val: staffDash.cards.overdue_followups },
+                  { label: 'Calls Today', val: staffDash.cards.calls_today },
+                  { label: 'Converted', val: staffDash.cards.converted_leads },
+                ].map((item) => (
+                  <div key={item.label} className="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                    <div className="text-[11px] text-slate-500">{item.label}</div>
+                    <div className="text-xl font-bold text-slate-900 mt-1">{item.val}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

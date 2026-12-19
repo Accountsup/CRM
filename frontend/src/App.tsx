@@ -31,7 +31,7 @@ const MainApp: React.FC = () => {
   const renderPage = () => {
     switch (activePage) {
       case 'dashboard':
-        return user.role === 'ADMIN' ? <AdminDashboard /> : <StaffDashboard />;
+        return user.role === 'ADMIN' ? <AdminDashboard onNavigate={setActivePage} /> : <StaffDashboard onNavigate={setActivePage} />;
       case 'leads':
         return <LeadsPage filterMode="all" onCallLead={setDiallerTarget} />;
       case 'unassigned':
@@ -43,11 +43,11 @@ const MainApp: React.FC = () => {
       case 'calls':
         return <CallHistoryPage />;
       case 'staff':
-        return user.role === 'ADMIN' ? <StaffManagementPage /> : <StaffDashboard />;
+        return user.role === 'ADMIN' ? <StaffManagementPage /> : <StaffDashboard onNavigate={setActivePage} />;
       case 'settings':
-        return user.role === 'ADMIN' ? <SettingsPage /> : <StaffDashboard />;
+        return user.role === 'ADMIN' ? <SettingsPage /> : <StaffDashboard onNavigate={setActivePage} />;
       default:
-        return user.role === 'ADMIN' ? <AdminDashboard /> : <StaffDashboard />;
+        return user.role === 'ADMIN' ? <AdminDashboard onNavigate={setActivePage} /> : <StaffDashboard onNavigate={setActivePage} />;
     }
   };
 

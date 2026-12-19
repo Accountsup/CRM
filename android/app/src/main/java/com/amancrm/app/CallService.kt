@@ -9,9 +9,17 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import okhttp3.*
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.asRequestBody
+import java.io.File
+import java.io.IOException
 
 class CallService : Service() {
 
@@ -24,6 +32,11 @@ class CallService : Service() {
 
     private lateinit var prefs: SecurePrefs
     private lateinit var wsManager: WebSocketManager
+    private val httpClient = OkHttpClient()
+    private val handler = Handler(Looper.getMainLooper())
+    private var lastCallRequestId: Int = -1
+    private var lastCallTimestamp: Long = 0L
+    private val uploadedFiles = HashSet<String>()
 
     override fun onCreate() {
         super.onCreate()
@@ -39,8 +52,11 @@ class CallService : Service() {
                 nm.notify(1, buildNotification("Status: $status"))
                 sendBroadcast(Intent(ACTION_STATUS).putExtra(EXTRA_STATUS, status))
             },
-            onCallRequest = { _, _, _, phoneNumber ->
+            onCallRequest = { _, callReqId, _, phoneNumber ->
+                lastCallRequestId = callReqId
+                lastCallTimestamp = System.currentTimeMillis()
                 placeCall(phoneNumber)
+                scheduleRecordingScan()
             }
         )
         wsManager.connect()
@@ -65,6 +81,60 @@ class CallService : Service() {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         startActivity(intent)
+    }
+
+    private fun scheduleRecordingScan() {
+        var attempts = 0
+        val runnable = object : Runnable {
+            override fun run() {
+                attempts++
+                if (scanAndUploadNewRecording() || attempts >= 12) return
+                handler.postDelayed(this, 10_000)
+            }
+        }
+        handler.postDelayed(runnable, 15_000)
+    }
+
+    private fun scanAndUploadNewRecording(): Boolean {
+        if (lastCallRequestId <= 0) return false
+        val root = Environment.getExternalStorageDirectory()
+        val folders = listOf(
+            File(root, "Recordings/Call"),
+            File(root, "Recordings/Record/Call"),
+            File(root, "MIUI/sound_recorder/call_rec"),
+            File(root, "CallRecordings"),
+            File(root, "Sounds/CallRecordings"),
+            File(root, "Record/Call")
+        )
+        for (dir in folders) {
+            if (!dir.exists() || !dir.isDirectory) continue
+            val files = dir.listFiles()?.filter {
+                it.isFile && it.lastModified() >= lastCallTimestamp && !uploadedFiles.contains(it.absolutePath)
+            }?.sortedByDescending { it.lastModified() } ?: continue
+
+            val newest = files.firstOrNull() ?: continue
+            uploadedFiles.add(newest.absolutePath)
+            uploadRecordingFile(lastCallRequestId, newest)
+            return true
+        }
+        return false
+    }
+
+    private fun uploadRecordingFile(callReqId: Int, file: File) {
+        val token = prefs.deviceToken ?: return
+        val body = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("file", file.name, file.asRequestBody("audio/*".toMediaType()))
+            .build()
+        val req = Request.Builder()
+            .url("${prefs.serverUrl}/api/calls/$callReqId/recording")
+            .addHeader("Authorization", "Bearer $token")
+            .post(body)
+            .build()
+        httpClient.newCall(req).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {}
+            override fun onResponse(call: Call, response: Response) { response.close() }
+        })
     }
 
     private fun buildNotification(text: String): Notification {

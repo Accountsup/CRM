@@ -2,7 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { Users, Sparkles, ThumbsUp, Flame, CalendarClock, AlertTriangle, PhoneCall, CheckCircle2, Smartphone } from 'lucide-react';
 import { api } from '../services/api';
 
-export const StaffDashboard: React.FC = () => {
+interface Props {
+  onNavigate?: (page: string) => void;
+}
+
+export const StaffDashboard: React.FC<Props> = ({ onNavigate }) => {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
@@ -17,14 +21,14 @@ export const StaffDashboard: React.FC = () => {
 
   const c = data.cards;
   const cards = [
-    { label: 'My Total Leads', value: c.my_total_leads, icon: Users, color: 'text-navy-800' },
-    { label: 'New Leads', value: c.new_leads, icon: Sparkles, color: 'text-blue-600' },
-    { label: 'Interested Leads', value: c.interested_leads, icon: ThumbsUp, color: 'text-emerald-600' },
-    { label: 'Hot Leads', value: c.hot_leads, icon: Flame, color: 'text-orange-600' },
-    { label: 'Follow-ups Today', value: c.followups_today, icon: CalendarClock, color: 'text-sky-600' },
-    { label: 'Overdue Follow-ups', value: c.overdue_followups, icon: AlertTriangle, color: 'text-rose-600' },
-    { label: 'Calls Today', value: c.calls_today, icon: PhoneCall, color: 'text-indigo-600' },
-    { label: 'Converted Leads', value: c.converted_leads, icon: CheckCircle2, color: 'text-emerald-700' },
+    { label: 'My Total Leads', value: c.my_total_leads, icon: Users, color: 'text-navy-800', target: 'leads' },
+    { label: 'New Leads', value: c.new_leads, icon: Sparkles, color: 'text-blue-600', target: 'leads' },
+    { label: 'Interested Leads', value: c.interested_leads, icon: ThumbsUp, color: 'text-emerald-600', target: 'leads' },
+    { label: 'Hot Leads', value: c.hot_leads, icon: Flame, color: 'text-orange-600', target: 'hot' },
+    { label: 'Follow-ups Today', value: c.followups_today, icon: CalendarClock, color: 'text-sky-600', target: 'followups' },
+    { label: 'Overdue Follow-ups', value: c.overdue_followups, icon: AlertTriangle, color: 'text-rose-600', target: 'followups' },
+    { label: 'Calls Today', value: c.calls_today, icon: PhoneCall, color: 'text-indigo-600', target: 'calls' },
+    { label: 'Converted Leads', value: c.converted_leads, icon: CheckCircle2, color: 'text-emerald-700', target: 'leads' },
   ];
 
   return (
@@ -52,13 +56,18 @@ export const StaffDashboard: React.FC = () => {
         {cards.map((card) => {
           const Icon = card.icon;
           return (
-            <div key={card.label} className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+            <button
+              type="button"
+              key={card.label}
+              onClick={() => onNavigate?.(card.target)}
+              className="text-left bg-white rounded-xl border border-slate-200 p-4 shadow-sm hover:shadow-md hover:border-indigo-300 transition cursor-pointer"
+            >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-slate-500">{card.label}</span>
                 <Icon className={`w-4 h-4 ${card.color}`} />
               </div>
               <div className="text-2xl font-bold text-slate-900 mt-2">{card.value}</div>
-            </div>
+            </button>
           );
         })}
       </div>

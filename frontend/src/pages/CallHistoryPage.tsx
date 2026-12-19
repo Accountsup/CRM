@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { api } from '../services/api';
+import { api, getApiBaseUrl } from '../services/api';
 import { CallHistoryItem } from '../types';
 
 export const CallHistoryPage: React.FC = () => {
@@ -27,6 +27,7 @@ export const CallHistoryPage: React.FC = () => {
               <th className="px-4 py-2.5 font-semibold">Device Status</th>
               <th className="px-4 py-2.5 font-semibold">Outcome</th>
               <th className="px-4 py-2.5 font-semibold">Remarks</th>
+              <th className="px-4 py-2.5 font-semibold">Recording</th>
               <th className="px-4 py-2.5 font-semibold">Requested At</th>
             </tr>
           </thead>
@@ -42,6 +43,17 @@ export const CallHistoryPage: React.FC = () => {
                 </td>
                 <td className="px-4 py-2.5 font-medium text-emerald-700">{c.outcome || '-'}</td>
                 <td className="px-4 py-2.5 text-slate-600">{c.remarks || '-'}</td>
+                <td className="px-4 py-2.5">
+                  {c.has_recording ? (
+                    <audio
+                      controls
+                      className="h-7 w-44"
+                      src={`${getApiBaseUrl()}/api/calls/${c.id}/recording`}
+                    />
+                  ) : (
+                    <span className="text-[11px] text-slate-400">No recording</span>
+                  )}
+                </td>
                 <td className="px-4 py-2.5 text-slate-500">{new Date(c.requested_at).toLocaleString()}</td>
               </tr>
             ))}

@@ -66,6 +66,8 @@ async def request_call(payload: CallRequestCreate, db: Session = Depends(get_db)
         return {
             "id": call_req.id,
             "request_uid": request_uid,
+            "lead_id": lead.id,
+            "customer_name": lead.customer_name,
             "status": "Device Offline",
             "message": "Your paired Android device is offline. Open the AMAN CRM Android app and ensure it is connected.",
         }
@@ -90,6 +92,8 @@ async def request_call(payload: CallRequestCreate, db: Session = Depends(get_db)
     return {
         "id": call_req.id,
         "request_uid": request_uid,
+        "lead_id": lead.id,
+        "customer_name": lead.customer_name,
         "status": call_req.status,
         "message": "Call request sent to your Android device." if device_id else "Device went offline.",
     }

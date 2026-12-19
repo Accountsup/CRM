@@ -32,6 +32,9 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
   const [outcome, setOutcome] = useState('Connected');
   const [remarks, setRemarks] = useState('');
   const [nextFollowup, setNextFollowup] = useState('');
+  const [showDisposition, setShowDisposition] = useState(false);
+  const [saveName, setSaveName] = useState('');
+  const [saveCity, setSaveCity] = useState('');
   const [showHistory, setShowHistory] = useState(false);
   const [recentCalls, setRecentCalls] = useState<CallHistoryItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -98,7 +101,15 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
         phone_number: cleanedPhone,
       });
       setCallRequestId(res.data.id);
+      if (res.data.lead_id) setLeadId(res.data.lead_id);
+      if (res.data.customer_name) setCustomerName(res.data.customer_name);
+      const isUnknown = !res.data.customer_name || res.data.customer_name.startsWith('Unknown (');
+      setSaveName(isUnknown ? '' : res.data.customer_name);
+      setSaveCity('');
       setStatusText(res.data.status + (res.data.message ? ` — ${res.data.message}` : ''));
+      if (res.data.status !== 'Device Offline') {
+        setShowDisposition(true);
+      }
     } catch (err: any) {
       setStatusText(err.response?.data?.detail || 'Call request failed');
     } finally {
@@ -110,15 +121,24 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
     if (!callRequestId) return;
     setLoading(true);
     try {
+      if (leadId && saveName.trim() && (customerName.startsWith('Unknown (') || !customerName)) {
+        await api.patch(`/api/leads/${leadId}`, {
+          customer_name: saveName.trim(),
+          ...(saveCity.trim() ? { city: saveCity.trim() } : {}),
+        });
+      }
       await api.post(`/api/calls/${callRequestId}/outcome`, {
         outcome,
         remarks: remarks.trim() || null,
         next_followup_date: nextFollowup || null,
       });
-      setStatusText('Outcome saved');
+      setStatusText('Disposition saved');
       setRemarks('');
       setNextFollowup('');
+      setSaveName('');
+      setSaveCity('');
       setCallRequestId(null);
+      setShowDisposition(false);
       onClearTarget();
     } catch (err: any) {
       setStatusText(err.response?.data?.detail || 'Failed to save outcome');
@@ -271,41 +291,125 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
             </button>
           </div>
 
-          {/* Manual Outcome Logging */}
-          {callRequestId && (
-            <div className="border-t border-zinc-600 pt-2.5 space-y-2">
-              <div className="text-xs font-semibold text-zinc-200">Log Call Outcome</div>
-              <select
-                value={outcome}
-                onChange={(e) => setOutcome(e.target.value)}
-                className="w-full text-xs bg-zinc-800 text-white border border-zinc-600 rounded px-2 py-1.5"
-              >
-                {OUTCOMES.map((o) => (
-                  <option key={o} value={o}>{o}</option>
-                ))}
-              </select>
-              <textarea
-                rows={2}
-                value={remarks}
-                onChange={(e) => setRemarks(e.target.value)}
-                placeholder="Call remarks..."
-                className="w-full text-xs bg-zinc-800 text-white border border-zinc-600 rounded px-2 py-1.5"
-              />
-              <input
-                type="date"
-                value={nextFollowup}
-                onChange={(e) => setNextFollowup(e.target.value)}
-                className="w-full text-xs bg-zinc-800 text-white border border-zinc-600 rounded px-2 py-1.5"
-              />
-              <button
-                onClick={handleSaveOutcome}
-                disabled={loading}
-                className="w-full flex items-center justify-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold py-2 rounded-lg"
-              >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                Save Call Outcome
-              </button>
+          {/* Exotel-Style Post-Call Disposition Popup */}
+          {callRequestId && showDisposition && (
+            <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+              <div className="w-full max-w-md bg-white text-slate-900 rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
+                <div className="bg-indigo-950 text-white px-5 py-3.5 flex items-center justify-between">
+                  <div>
+                    <div className="text-sm font-bold">Call Disposition</div>
+                    <div className="text-[11px] text-indigo-200">
+                      {customerName || phone} • {phone}
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => setShowDisposition(false)}
+                    className="text-xs px-2 py-1 rounded bg-white/10 hover:bg-white/20"
+                  >
+                    Minimize
+                  </button>
+                </div>
+
+                <div className="p-5 space-y-4">
+                  {/* Save Unknown Contact Option */}
+                  {(!customerName || customerName.startsWith('Unknown (')) && (
+                    <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 space-y-2">
+                      <div className="text-xs font-bold text-amber-900">
+                        Save Unknown Number as Contact (Optional)
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={saveName}
+                          onChange={(e) => setSaveName(e.target.value)}
+                          placeholder="Customer Full Name"
+                          className="text-xs border border-amber-300 rounded-lg px-2.5 py-1.5 bg-white"
+                        />
+                        <input
+                          type="text"
+                          value={saveCity}
+                          onChange={(e) => setSaveCity(e.target.value)}
+                          placeholder="City (optional)"
+                          className="text-xs border border-amber-300 rounded-lg px-2.5 py-1.5 bg-white"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Quick Disposition Buttons */}
+                  <div>
+                    <div className="text-xs font-semibold text-slate-700 mb-2">Select Call Disposition</div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {OUTCOMES.map((o) => (
+                        <button
+                          key={o}
+                          type="button"
+                          onClick={() => setOutcome(o)}
+                          className={`px-2.5 py-2 rounded-lg text-xs font-semibold border transition text-left ${
+                            outcome === o
+                              ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          {o}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Remarks</label>
+                    <textarea
+                      rows={2}
+                      value={remarks}
+                      onChange={(e) => setRemarks(e.target.value)}
+                      placeholder="Write call notes..."
+                      className="w-full text-xs border border-slate-200 rounded-lg px-3 py-2"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Next Follow-up Date (Optional)</label>
+                    <input
+                      type="date"
+                      value={nextFollowup}
+                      onChange={(e) => setNextFollowup(e.target.value)}
+                      className="w-full text-xs border border-slate-200 rounded-lg px-3 py-2"
+                    />
+                  </div>
+
+                  <div className="flex justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setShowDisposition(false)}
+                      className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg"
+                    >
+                      Later
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSaveOutcome}
+                      disabled={loading}
+                      className="flex items-center gap-1.5 px-4 py-2 bg-indigo-950 hover:bg-indigo-900 text-white text-xs font-semibold rounded-lg"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      {saveName.trim() ? 'Save Contact & Disposition' : 'Save Disposition'}
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
+          )}
+
+          {/* Compact Outcome Bar when minimized */}
+          {callRequestId && !showDisposition && (
+            <button
+              onClick={() => setShowDisposition(true)}
+              className="w-full flex items-center justify-center gap-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold py-2 rounded-lg"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              Open Call Disposition
+            </button>
           )}
         </div>
       )}

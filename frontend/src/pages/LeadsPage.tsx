@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Search, Plus, Phone, MessageCircle, Trash2, Upload, Download, UserCheck
+  Search, Plus, Phone, MessageCircle, Trash2, Upload, Download, UserCheck, X, Send, Clock, Save
 } from 'lucide-react';
 import { api } from '../services/api';
 import { Lead, User, DiallerTarget } from '../types';
@@ -28,6 +28,13 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
   const [assignToId, setAssignToId] = useState<string>('');
   const [showAddModal, setShowAddModal] = useState(false);
   const [dupWarning, setDupWarning] = useState('');
+  const [detailData, setDetailData] = useState<any | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editCity, setEditCity] = useState('');
+  const [editProduct, setEditProduct] = useState('');
+  const [waMessage, setWaMessage] = useState('');
+  const [noteText, setNoteText] = useState('');
 
   const [form, setForm] = useState({
     customer_name: '',
@@ -110,7 +117,56 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
   const handleDelete = async (leadId: number) => {
     if (!confirm('Delete this lead permanently?')) return;
     await api.delete(`/api/leads/${leadId}`);
+    if (detailData?.lead?.id === leadId) setDetailData(null);
     loadLeads();
+  };
+
+  const openLeadDetail = async (leadId: number) => {
+    setDetailLoading(true);
+    try {
+      const res = await api.get(`/api/leads/${leadId}`);
+      setDetailData(res.data);
+      setEditName(res.data.lead.customer_name || '');
+      setEditCity(res.data.lead.city || '');
+      setEditProduct(res.data.lead.product_interest || '');
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  const handleSaveContactDetails = async () => {
+    if (!detailData?.lead?.id || !editName.trim()) return;
+    await api.patch(`/api/leads/${detailData.lead.id}`, {
+      customer_name: editName.trim(),
+      city: editCity.trim() || null,
+      product_interest: editProduct.trim() || null,
+    });
+    await openLeadDetail(detailData.lead.id);
+    loadLeads();
+  };
+
+  const handleSendWhatsApp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detailData?.lead || !waMessage.trim()) return;
+    const msg = waMessage.trim();
+    await api.post(`/api/leads/${detailData.lead.id}/remarks`, {
+      remark: `[WA] ${msg}`,
+    });
+    const digits = detailData.lead.mobile_number.replace(/\D/g, '');
+    const formatted = digits.length === 10 ? `91${digits}` : digits;
+    window.open(`https://wa.me/${formatted}?text=${encodeURIComponent(msg)}`, '_blank', 'noreferrer');
+    setWaMessage('');
+    await openLeadDetail(detailData.lead.id);
+  };
+
+  const handleAddNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detailData?.lead || !noteText.trim()) return;
+    await api.post(`/api/leads/${detailData.lead.id}/remarks`, {
+      remark: noteText.trim(),
+    });
+    setNoteText('');
+    await openLeadDetail(detailData.lead.id);
   };
 
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -271,11 +327,23 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
                       />
                     </td>
                   )}
-                  <td className="px-3 py-2.5">
-                    <div className="font-semibold text-slate-900">{lead.customer_name}</div>
+                  <td
+                    onClick={() => openLeadDetail(lead.id)}
+                    className="px-3 py-2.5 cursor-pointer group"
+                    title="Click to view full details, call history & WhatsApp chat"
+                  >
+                    <div className="font-semibold text-indigo-950 group-hover:text-indigo-600 underline decoration-dotted">
+                      {lead.customer_name}
+                    </div>
                     {lead.city && <div className="text-[11px] text-slate-400">{lead.city}</div>}
                   </td>
-                  <td className="px-3 py-2.5 font-mono text-slate-700">{lead.mobile_number}</td>
+                  <td
+                    onClick={() => openLeadDetail(lead.id)}
+                    className="px-3 py-2.5 font-mono text-indigo-800 hover:text-indigo-600 cursor-pointer underline decoration-dotted"
+                    title="Click to view full details, call history & WhatsApp chat"
+                  >
+                    {lead.mobile_number}
+                  </td>
                   <td className="px-3 py-2.5">{lead.lead_source}</td>
                   <td className="px-3 py-2.5">
                     <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
@@ -439,6 +507,207 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
               </button>
             </div>
           </form>
+        </div>
+      )}
+      {/* 360° Lead Detail, Call History & WhatsApp Chat Drawer */}
+      {(detailData || detailLoading) && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex justify-end">
+          <div className="w-full max-w-lg bg-white h-full shadow-2xl flex flex-col overflow-hidden">
+            <div className="bg-indigo-950 text-white px-5 py-4 flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold">
+                  {detailData?.lead?.customer_name || 'Loading...'}
+                </h3>
+                <div className="text-xs text-indigo-200 font-mono">
+                  {detailData?.lead?.mobile_number} • {detailData?.lead?.lead_source}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {detailData?.lead && (
+                  <button
+                    onClick={() =>
+                      onCallLead({
+                        leadId: detailData.lead.id,
+                        customerName: detailData.lead.customer_name,
+                        phoneNumber: detailData.lead.mobile_number,
+                      })
+                    }
+                    className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-xs font-semibold text-white"
+                  >
+                    <Phone className="w-3.5 h-3.5" />
+                    Call
+                  </button>
+                )}
+                <button
+                  onClick={() => setDetailData(null)}
+                  className="p-1.5 rounded-lg hover:bg-white/10"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {detailLoading ? (
+              <div className="p-8 text-center text-xs text-slate-500">Loading contact details...</div>
+            ) : (
+              <div className="flex-1 overflow-y-auto p-5 space-y-5">
+                {/* Editable Contact Details */}
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
+                  <div className="text-xs font-bold text-slate-700 uppercase">Contact Details</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      placeholder="Full Name"
+                      className="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white"
+                    />
+                    <input
+                      type="text"
+                      value={editCity}
+                      onChange={(e) => setEditCity(e.target.value)}
+                      placeholder="City"
+                      className="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white"
+                    />
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={editProduct}
+                      onChange={(e) => setEditProduct(e.target.value)}
+                      placeholder="Product Interest (e.g., Demat, PMS, MF)"
+                      className="flex-1 text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white"
+                    />
+                    <button
+                      onClick={handleSaveContactDetails}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-950 text-white text-xs font-semibold hover:bg-indigo-900"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      Save
+                    </button>
+                  </div>
+                </div>
+
+                {/* WhatsApp Chat Panel */}
+                <div className="border border-emerald-200 rounded-xl overflow-hidden">
+                  <div className="bg-emerald-700 text-white px-3.5 py-2 flex items-center justify-between">
+                    <span className="text-xs font-bold flex items-center gap-1.5">
+                      <MessageCircle className="w-4 h-4" />
+                      WhatsApp Chat Log & Quick Send
+                    </span>
+                    <span className="text-[10px] text-emerald-100">Motilal Oswal</span>
+                  </div>
+                  <div className="bg-emerald-50/40 p-3 max-h-48 overflow-y-auto space-y-2">
+                    {(detailData?.remarks || []).filter((r: any) => r.remark?.startsWith('[WA]')).length === 0 ? (
+                      <div className="text-[11px] text-slate-400 text-center py-3">
+                        No WhatsApp messages logged yet. Send a template or message below.
+                      </div>
+                    ) : (
+                      (detailData?.remarks || [])
+                        .filter((r: any) => r.remark?.startsWith('[WA]'))
+                        .map((r: any) => (
+                          <div key={r.id} className="ml-auto max-w-[85%] bg-emerald-100 border border-emerald-200 rounded-xl px-3 py-2 text-xs text-slate-800">
+                            <div>{r.remark.replace(/^\[WA\]\s*/, '')}</div>
+                            <div className="text-[10px] text-emerald-700 mt-0.5 text-right">
+                              {new Date(r.created_at).toLocaleString()}
+                            </div>
+                          </div>
+                        ))
+                    )}
+                  </div>
+                  <div className="p-2.5 bg-white border-t border-emerald-100 space-y-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        `Hello ${detailData?.lead?.customer_name || ''}, greetings from Motilal Oswal!`,
+                        'Sharing Demat & Trading account opening details with you.',
+                        'Following up on our call regarding investment opportunities.',
+                      ].map((tpl, i) => (
+                        <button
+                          key={i}
+                          type="button"
+                          onClick={() => setWaMessage(tpl)}
+                          className="text-[10px] px-2 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200"
+                        >
+                          {tpl.slice(0, 32)}...
+                        </button>
+                      ))}
+                    </div>
+                    <form onSubmit={handleSendWhatsApp} className="flex gap-1.5">
+                      <input
+                        type="text"
+                        value={waMessage}
+                        onChange={(e) => setWaMessage(e.target.value)}
+                        placeholder="Type WhatsApp message..."
+                        className="flex-1 text-xs border border-slate-300 rounded-lg px-2.5 py-1.5"
+                      />
+                      <button
+                        type="submit"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        Send
+                      </button>
+                    </form>
+                  </div>
+                </div>
+
+                {/* Last Call History */}
+                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="bg-slate-50 px-3.5 py-2 border-b border-slate-200 text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5" />
+                    Last Call History ({detailData?.calls?.length || 0})
+                  </div>
+                  <div className="divide-y divide-slate-100 max-h-48 overflow-y-auto">
+                    {(detailData?.calls || []).length === 0 ? (
+                      <div className="p-4 text-center text-xs text-slate-400">No calls made yet.</div>
+                    ) : (
+                      (detailData?.calls || []).map((c: any) => (
+                        <div key={c.id} className="px-3.5 py-2.5 text-xs">
+                          <div className="flex items-center justify-between">
+                            <span className="font-semibold text-emerald-700">{c.outcome || c.status}</span>
+                            <span className="text-[10px] text-slate-400">
+                              {new Date(c.requested_at).toLocaleString()}
+                            </span>
+                          </div>
+                          {c.remarks && <div className="text-slate-600 mt-0.5">{c.remarks}</div>}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                {/* General Remarks / Notes */}
+                <div className="border border-slate-200 rounded-xl p-3.5 space-y-2.5">
+                  <div className="text-xs font-bold text-slate-700">Notes & Remarks</div>
+                  <form onSubmit={handleAddNote} className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={noteText}
+                      onChange={(e) => setNoteText(e.target.value)}
+                      placeholder="Add internal note..."
+                      className="flex-1 text-xs border border-slate-300 rounded-lg px-2.5 py-1.5"
+                    />
+                    <button
+                      type="submit"
+                      className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold"
+                    >
+                      Add
+                    </button>
+                  </form>
+                  <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                    {(detailData?.remarks || [])
+                      .filter((r: any) => !r.remark?.startsWith('[WA]'))
+                      .map((r: any) => (
+                        <div key={r.id} className="text-xs bg-slate-50 rounded-lg px-2.5 py-1.5 border border-slate-100">
+                          <div className="text-slate-800">{r.remark}</div>
+                          <div className="text-[10px] text-slate-400">{new Date(r.created_at).toLocaleString()}</div>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

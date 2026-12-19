@@ -135,9 +135,50 @@ def test_full_crm_workflow(client):
         "device_uid": "android-uid-001",
     })
     assert res.status_code == 200
-    assert res.json()["device_token"]
+    device_token = res.json()["device_token"]
+    assert device_token
 
-    # 10. CSV Export
+    # 10. Direct dial unknown number, end call, check pending disposition, upload recording with device_token
+    res = client.post("/api/calls/request", headers=staff_headers, json={
+        "phone_number": "9988776655",
+    })
+    assert res.status_code == 200
+    unknown_call_id = res.json()["id"]
+
+    res = client.post(f"/api/calls/{unknown_call_id}/end", headers=staff_headers)
+    assert res.status_code == 200
+    assert res.json()["status"] == "Ended"
+
+    res = client.get("/api/calls/pending-disposition", headers=staff_headers)
+    assert res.status_code == 200
+    assert res.json()["pending"]["id"] == unknown_call_id
+
+    res = client.post(
+        f"/api/calls/{unknown_call_id}/recording",
+        headers={"Authorization": f"Bearer {device_token}"},
+        files={"file": ("test_call.m4a", b"FAKEAUDIOBYTES", "audio/mp4")},
+    )
+    assert res.status_code == 200
+    assert res.json()["recording_status"] == "Uploaded"
+
+    res = client.get(f"/api/calls/{unknown_call_id}/recording?token={staff_token}")
+    assert res.status_code == 200
+    assert res.content == b"FAKEAUDIOBYTES"
+
+    # 11. Admin views staff dashboard
+    res = client.get(f"/api/dashboard/staff/{staff1_id}", headers=admin_headers)
+    assert res.status_code == 200
+    assert res.json()["staff"]["id"] == staff1_id
+
+    # 12. Phone sync
+    res = client.post("/api/leads/sync-phone", headers=staff_headers, json={
+        "contacts": [{"name": "Suresh Rao", "phone": "9988776655"}],
+        "call_logs": [],
+    })
+    assert res.status_code == 200
+    assert res.json()["contacts_updated"] == 1
+
+    # 13. CSV Export
     res = client.get("/api/leads/export/csv", headers=admin_headers)
     assert res.status_code == 200
     assert "Vikram Mehta" in res.text

@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Query
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import inspect, text
 from app.config import settings
 from app.database.session import engine, Base, SessionLocal
 from app.models.models import Role, AndroidDevice, DeviceSession, CallRequest
@@ -27,9 +28,35 @@ app.include_router(dashboard.router)
 app.include_router(settings_api.router)
 
 
+def _ensure_call_request_columns():
+    """Safely add new CallRequest columns to existing SQLite/PostgreSQL tables without data loss."""
+    inspector = inspect(engine)
+    if "call_requests" not in inspector.get_table_names():
+        return
+    existing = {col["name"] for col in inspector.get_columns("call_requests")}
+    is_pg = engine.dialect.name == "postgresql"
+    dt_type = "TIMESTAMP WITH TIME ZONE" if is_pg else "DATETIME"
+    alters = []
+    if "connected_at" not in existing:
+        alters.append(f"ALTER TABLE call_requests ADD COLUMN connected_at {dt_type}")
+    if "ended_at" not in existing:
+        alters.append(f"ALTER TABLE call_requests ADD COLUMN ended_at {dt_type}")
+    if "duration_seconds" not in existing:
+        alters.append("ALTER TABLE call_requests ADD COLUMN duration_seconds INTEGER NOT NULL DEFAULT 0")
+    if "recording_status" not in existing:
+        alters.append("ALTER TABLE call_requests ADD COLUMN recording_status VARCHAR(32) NOT NULL DEFAULT 'Not Available'")
+    if "recording_error" not in existing:
+        alters.append("ALTER TABLE call_requests ADD COLUMN recording_error VARCHAR(255)")
+    if alters:
+        with engine.begin() as conn:
+            for stmt in alters:
+                conn.execute(text(stmt))
+
+
 @app.on_event("startup")
 def on_startup():
     Base.metadata.create_all(bind=engine)
+    _ensure_call_request_columns()
     db = SessionLocal()
     try:
         for role_name, desc in [("ADMIN", "Full system administrator"), ("STAFF", "Sales & telecalling staff")]:
@@ -75,14 +102,32 @@ async def device_websocket(websocket: WebSocket, token: str = Query(...)):
                 device.last_seen_at = datetime.now(timezone.utc)
                 db.commit()
                 await websocket.send_json({"event": "PONG"})
-            elif event_type in ("CALL_ACK", "DIALLER_OPENED"):
+            elif event_type in ("CALL_ACK", "DIALLER_OPENED", "CALL_CONNECTED", "CALL_ENDED"):
                 req_uid = data.get("request_id")
                 if req_uid:
                     call_req = db.query(CallRequest).filter(CallRequest.request_uid == req_uid).first()
                     if call_req:
-                        call_req.status = "Dialler Opened" if event_type == "DIALLER_OPENED" else "Delivered"
-                        if event_type == "DIALLER_OPENED":
-                            call_req.dialler_opened_at = datetime.now(timezone.utc)
+                        now = datetime.now(timezone.utc)
+                        if event_type == "CALL_ACK" and call_req.status == "Requested":
+                            call_req.status = "Delivered"
+                        elif event_type == "DIALLER_OPENED" and call_req.status not in ("Connected", "Ended"):
+                            call_req.status = "Dialler Opened"
+                            call_req.dialler_opened_at = now
+                        elif event_type == "CALL_CONNECTED":
+                            call_req.status = "Connected"
+                            if not call_req.connected_at:
+                                call_req.connected_at = now
+                        elif event_type == "CALL_ENDED":
+                            call_req.status = "Ended"
+                            if not call_req.ended_at:
+                                call_req.ended_at = now
+                            if call_req.connected_at:
+                                conn_dt = call_req.connected_at
+                                if conn_dt.tzinfo is None:
+                                    conn_dt = conn_dt.replace(tzinfo=timezone.utc)
+                                call_req.duration_seconds = max(0, int((call_req.ended_at - conn_dt).total_seconds()))
+                            if call_req.recording_status == "Not Available":
+                                call_req.recording_status = "Processing"
                         db.commit()
     except WebSocketDisconnect:
         pass

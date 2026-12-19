@@ -60,8 +60,13 @@ export interface CallHistoryItem {
   requested_at: string;
   delivered_at?: string;
   dialler_opened_at?: string;
+  connected_at?: string;
+  ended_at?: string;
+  duration_seconds?: number;
   outcome?: string;
   remarks?: string;
+  recording_status?: string;
+  recording_error?: string;
   has_recording?: boolean;
 }
 

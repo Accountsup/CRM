@@ -9,7 +9,8 @@ import java.util.concurrent.TimeUnit
 class WebSocketManager(
     private val prefs: SecurePrefs,
     private val onStatusChange: (String) -> Unit,
-    private val onCallRequest: (requestId: String, callRequestId: Int, customerName: String, phoneNumber: String) -> Unit
+    private val onCallRequest: (requestId: String, callRequestId: Int, customerName: String, phoneNumber: String) -> Unit,
+    private val onEndCall: ((requestId: String) -> Unit)? = null
 ) {
     private val client = OkHttpClient.Builder()
         .pingInterval(20, TimeUnit.SECONDS)
@@ -61,6 +62,9 @@ class WebSocketManager(
                                 }.toString())
                             }
                         }
+                    } else if (event == "END_CALL") {
+                        val reqId = json.optString("request_id")
+                        mainHandler.post { onEndCall?.invoke(reqId) }
                     }
                 } catch (_: Exception) {
                 }
@@ -85,6 +89,14 @@ class WebSocketManager(
                 connect()
             }
         }, 4000)
+    }
+
+    fun sendEvent(event: String, requestId: String) {
+        if (requestId.isEmpty()) return
+        webSocket?.send(JSONObject().apply {
+            put("event", event)
+            put("request_id", requestId)
+        }.toString())
     }
 
     fun disconnect() {

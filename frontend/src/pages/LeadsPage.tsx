@@ -7,7 +7,7 @@ import { Lead, User, DiallerTarget } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 
 interface Props {
-  filterMode?: 'all' | 'unassigned' | 'hot';
+  filterMode?: 'all' | 'unassigned' | 'hot' | 'contacts';
   onCallLead: (target: DiallerTarget) => void;
 }
 
@@ -56,7 +56,12 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
     if (filterMode === 'unassigned') params.unassigned_only = true;
 
     const res = await api.get('/api/leads', { params });
-    setLeads(res.data);
+    const rows: Lead[] = res.data;
+    setLeads(
+      filterMode === 'contacts'
+        ? rows.filter((l) => l.customer_name && !l.customer_name.startsWith('Unknown ('))
+        : rows
+    );
   };
 
   useEffect(() => {

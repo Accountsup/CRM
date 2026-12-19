@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import {
   LayoutDashboard, Users, UserPlus, PhoneCall, CalendarClock,
-  Flame, CheckCircle2, FileSpreadsheet, Settings, LogOut,
-  Menu, X, ShieldCheck, Smartphone
+  Flame, CheckCircle2, Settings, LogOut,
+  Menu, X, ShieldCheck, Smartphone, Contact
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { FloatingDialler } from '../components/FloatingDialler';
@@ -29,10 +29,11 @@ export const DashboardLayout: React.FC<Props> = ({
   const adminNav = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, pill: '' },
     { id: 'leads', label: 'All Leads', icon: Users, pill: 'bg-sky-50 text-sky-700 border border-sky-200' },
+    { id: 'contacts', label: 'Contact List', icon: Contact, pill: '' },
+    { id: 'calls', label: 'Dialed Numbers', icon: PhoneCall, pill: '' },
     { id: 'unassigned', label: 'Unassigned', icon: UserPlus, pill: 'bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-sm' },
     { id: 'followups', label: 'Followups', icon: CalendarClock, pill: 'bg-gradient-to-r from-fuchsia-600 to-purple-600 text-white shadow-sm' },
     { id: 'hot', label: 'Hot Followups', icon: Flame, pill: 'bg-gradient-to-r from-rose-600 to-red-600 text-white shadow-sm' },
-    { id: 'calls', label: 'Calling & Pitch', icon: PhoneCall, pill: '' },
     { id: 'staff', label: 'Staff & Devices', icon: ShieldCheck, pill: '' },
     { id: 'settings', label: 'Settings & Backups', icon: Settings, pill: '' },
   ];
@@ -40,9 +41,10 @@ export const DashboardLayout: React.FC<Props> = ({
   const staffNav = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, pill: '' },
     { id: 'leads', label: 'My Leads', icon: Users, pill: 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-sm' },
+    { id: 'contacts', label: 'Contact List', icon: Contact, pill: '' },
+    { id: 'calls', label: 'Dialed Numbers', icon: PhoneCall, pill: '' },
     { id: 'followups', label: 'Followups', icon: CalendarClock, pill: 'bg-gradient-to-r from-fuchsia-600 to-purple-600 text-white shadow-sm' },
     { id: 'hot', label: 'Hot Followups', icon: Flame, pill: 'bg-gradient-to-r from-rose-600 to-red-600 text-white shadow-sm' },
-    { id: 'calls', label: 'Calling History', icon: PhoneCall, pill: '' },
   ];
 
   const navItems = user?.role === 'ADMIN' ? adminNav : staffNav;
@@ -125,9 +127,9 @@ export const DashboardLayout: React.FC<Props> = ({
           </div>
 
           <div className="flex items-center gap-2.5">
-            <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200 bg-slate-50 text-xs font-medium text-slate-700">
+            <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200 bg-slate-50 text-xs font-semibold text-indigo-950">
               <Smartphone className="w-3.5 h-3.5 text-indigo-700" />
-              <span>Motilal Oswal</span>
+              <span>MO CRM</span>
             </div>
             <button
               onClick={logout}

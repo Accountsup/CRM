@@ -18,8 +18,9 @@ const MainApp: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-navy-900 text-white text-sm">
-        Loading AMAN CRM...
+      <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 text-indigo-950 gap-3">
+        <img src="./motilal-oswal-logo.png" alt="MO CRM" className="h-14 object-contain" />
+        <div className="text-sm font-semibold tracking-wide">Loading MO CRM...</div>
       </div>
     );
   }
@@ -34,6 +35,8 @@ const MainApp: React.FC = () => {
         return user.role === 'ADMIN' ? <AdminDashboard onNavigate={setActivePage} /> : <StaffDashboard onNavigate={setActivePage} />;
       case 'leads':
         return <LeadsPage filterMode="all" onCallLead={setDiallerTarget} />;
+      case 'contacts':
+        return <LeadsPage filterMode="contacts" onCallLead={setDiallerTarget} />;
       case 'unassigned':
         return <LeadsPage filterMode="unassigned" onCallLead={setDiallerTarget} />;
       case 'hot':
@@ -41,7 +44,7 @@ const MainApp: React.FC = () => {
       case 'followups':
         return <FollowUpsPage onCallLead={setDiallerTarget} />;
       case 'calls':
-        return <CallHistoryPage />;
+        return <CallHistoryPage onCallLead={setDiallerTarget} />;
       case 'staff':
         return user.role === 'ADMIN' ? <StaffManagementPage /> : <StaffDashboard onNavigate={setActivePage} />;
       case 'settings':

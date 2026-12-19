@@ -2,6 +2,7 @@ package com.amancrm.app
 
 import android.Manifest
 import android.content.BroadcastReceiver
+import android.content.ContentProviderOperation
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -15,6 +16,7 @@ import android.provider.Settings
 import org.json.JSONArray
 import android.view.View
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -36,7 +38,6 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var layoutLogin: LinearLayout
     private lateinit var layoutHome: LinearLayout
-    private lateinit var etServerUrl: EditText
     private lateinit var etUsername: EditText
     private lateinit var etPassword: EditText
     private lateinit var btnLoginPair: Button
@@ -64,7 +65,6 @@ class MainActivity : AppCompatActivity() {
 
         layoutLogin = findViewById(R.id.layoutLogin)
         layoutHome = findViewById(R.id.layoutHome)
-        etServerUrl = findViewById(R.id.etServerUrl)
         etUsername = findViewById(R.id.etUsername)
         etPassword = findViewById(R.id.etPassword)
         btnLoginPair = findViewById(R.id.btnLoginPair)
@@ -80,8 +80,7 @@ class MainActivity : AppCompatActivity() {
         webViewCrm.settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
         webViewCrm.webViewClient = WebViewClient()
         webViewCrm.webChromeClient = android.webkit.WebChromeClient()
-
-        etServerUrl.setText(prefs.serverUrl)
+        webViewCrm.addJavascriptInterface(AndroidBridge(), "AndroidBridge")
 
         wsManager = WebSocketManager(
             prefs = prefs,
@@ -111,7 +110,10 @@ class MainActivity : AppCompatActivity() {
     private fun requestRequiredPermissions() {
         val perms = mutableListOf(
             Manifest.permission.CALL_PHONE,
+            Manifest.permission.READ_PHONE_STATE,
+            Manifest.permission.ANSWER_PHONE_CALLS,
             Manifest.permission.READ_CONTACTS,
+            Manifest.permission.WRITE_CONTACTS,
             Manifest.permission.READ_CALL_LOG
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -160,10 +162,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openWebCrm() {
-        val webUrl = if (prefs.serverUrl.startsWith("https://")) {
+        val baseUrl = if (prefs.serverUrl.startsWith("https://")) {
             "https://accountsup.com/CRM/"
         } else {
             prefs.serverUrl.replace(":8000", ":5173")
+        }
+        val jwt = prefs.jwtToken
+        val webUrl = if (!jwt.isNullOrEmpty()) {
+            "$baseUrl#sso=${Uri.encode(jwt)}"
+        } else {
+            baseUrl
         }
         findViewById<ScrollView>(R.id.scrollMain).visibility = View.GONE
         webViewCrm.visibility = View.VISIBLE
@@ -214,15 +222,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loginAndPair() {
-        val server = etServerUrl.text.toString().trim().trimEnd('/')
+        val server = prefs.serverUrl
         val username = etUsername.text.toString().trim()
         val password = etPassword.text.toString()
 
-        if (server.isEmpty() || username.isEmpty() || password.isEmpty()) {
-            Toast.makeText(this, "Fill all fields", Toast.LENGTH_SHORT).show()
+        if (username.isEmpty() || password.isEmpty()) {
+            Toast.makeText(this, "Enter username and password", Toast.LENGTH_SHORT).show()
             return
         }
-        prefs.serverUrl = server
 
         val loginJson = JSONObject().apply {
             put("username", username)
@@ -249,6 +256,7 @@ class MainActivity : AppCompatActivity() {
                     return
                 }
                 val jwt = JSONObject(body).getString("access_token")
+                prefs.jwtToken = jwt
                 pairDevice(server, jwt)
             }
         })
@@ -384,6 +392,43 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) {
             }
         }.start()
+    }
+
+    inner class AndroidBridge {
+        @JavascriptInterface
+        fun saveContact(name: String, phone: String): Boolean {
+            if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.WRITE_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                return false
+            }
+            return try {
+                val ops = ArrayList<ContentProviderOperation>()
+                ops.add(
+                    ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
+                        .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
+                        .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null)
+                        .build()
+                )
+                ops.add(
+                    ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                        .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                        .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE)
+                        .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, name)
+                        .build()
+                )
+                ops.add(
+                    ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                        .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                        .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
+                        .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, phone)
+                        .withValue(ContactsContract.CommonDataKinds.Phone.TYPE, ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE)
+                        .build()
+                )
+                contentResolver.applyBatch(ContactsContract.AUTHORITY, ops)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
     }
 
     override fun onDestroy() {

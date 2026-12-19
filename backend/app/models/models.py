@@ -172,6 +172,11 @@ class CallRequest(Base):
     requested_at = Column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
     delivered_at = Column(DateTime(timezone=True), nullable=True)
     dialler_opened_at = Column(DateTime(timezone=True), nullable=True)
+    connected_at = Column(DateTime(timezone=True), nullable=True)
+    ended_at = Column(DateTime(timezone=True), nullable=True)
+    duration_seconds = Column(Integer, default=0, nullable=False)
+    recording_status = Column(String(32), default="Not Available", nullable=False)
+    recording_error = Column(String(255), nullable=True)
 
     lead = relationship("Lead", back_populates="call_requests")
     call_log = relationship("CallLog", back_populates="call_request", uselist=False, cascade="all, delete-orphan")

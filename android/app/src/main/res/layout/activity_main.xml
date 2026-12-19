@@ -24,7 +24,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="AMAN CRM"
+            android:text="MO CRM"
             android:textSize="24sp"
             android:textStyle="bold"
             android:textColor="#0A1628"
@@ -33,7 +33,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Android Dialler Companion"
+            android:text="Motilal Oswal Sales &amp; Calling CRM"
             android:textSize="13sp"
             android:textColor="#64748B"
             android:layout_marginBottom="20dp" />
@@ -44,21 +44,6 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Server Address"
-                android:textStyle="bold"
-                android:textSize="12sp" />
-
-            <EditText
-                android:id="@+id/etServerUrl"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:hint="http://192.168.1.10:8000"
-                android:inputType="textUri"
-                android:layout_marginBottom="12dp" />
 
             <EditText
                 android:id="@+id/etUsername"
@@ -80,7 +65,7 @@
                 android:id="@+id/btnLoginPair"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Login &amp; Pair Device"
+                android:text="Sign In"
                 android:backgroundTint="#0A1628"
                 android:textColor="#FFFFFF" />
         </LinearLayout>

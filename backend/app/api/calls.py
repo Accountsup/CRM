@@ -1,19 +1,46 @@
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
+from typing import Optional
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query
 from fastapi.responses import FileResponse
+from fastapi.security import HTTPAuthorizationCredentials
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from app.config import BASE_DIR
 from app.database.session import get_db
-from app.models.models import CallRequest, CallLog, Lead, User
+from app.models.models import CallRequest, CallLog, Lead, User, AndroidDevice
 from app.schemas.schemas import CallRequestCreate, CallOutcomeCreate
-from app.security.auth import get_current_user
+from app.security.auth import get_current_user, security_scheme, decode_access_token
 from app.websocket.manager import manager
 
 router = APIRouter(prefix="/api/calls", tags=["Calling System"])
 RECORDINGS_DIR = BASE_DIR / "recordings"
 RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
+
+
+class RecordingStatusUpdate(BaseModel):
+    status: str  # Processing, Uploaded, Failed, Not Available
+    error: Optional[str] = None
+
+
+def _resolve_user_or_device(
+    credentials: HTTPAuthorizationCredentials | None = Depends(security_scheme),
+    db: Session = Depends(get_db),
+) -> User:
+    """Authenticate either a web user JWT or an active Android device_token."""
+    if not credentials:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    token = credentials.credentials
+    device = db.query(AndroidDevice).filter(AndroidDevice.device_token == token, AndroidDevice.is_active == True).first()
+    if device and device.user and device.user.is_active:
+        return device.user
+    payload = decode_access_token(token)
+    user_id = int(payload["sub"])
+    user = db.query(User).filter(User.id == user_id, User.is_active == True).first()
+    if not user:
+        raise HTTPException(status_code=401, detail="User account is inactive or not found.")
+    return user
 
 
 @router.post("/request")
@@ -134,8 +161,66 @@ def log_call_outcome(call_request_id: int, payload: CallOutcomeCreate, db: Sessi
     return {"message": "Call outcome saved."}
 
 
+@router.post("/{call_request_id}/end")
+async def end_call(call_request_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    call_req = db.query(CallRequest).filter(CallRequest.id == call_request_id).first()
+    if not call_req:
+        raise HTTPException(status_code=404, detail="Call request not found.")
+    if current_user.role.name != "ADMIN" and call_req.staff_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized.")
+
+    now = datetime.now(timezone.utc)
+    if call_req.status != "Ended":
+        call_req.status = "Ended"
+        call_req.ended_at = now
+        if call_req.connected_at:
+            conn_dt = call_req.connected_at
+            if conn_dt.tzinfo is None:
+                conn_dt = conn_dt.replace(tzinfo=timezone.utc)
+            call_req.duration_seconds = max(0, int((now - conn_dt).total_seconds()))
+        if call_req.recording_status == "Not Available":
+            call_req.recording_status = "Processing"
+        db.commit()
+
+    await manager.send_call_request(current_user.id, {
+        "event": "END_CALL",
+        "request_id": call_req.request_uid,
+        "call_request_id": call_req.id,
+    })
+    return {
+        "id": call_req.id,
+        "status": call_req.status,
+        "duration_seconds": call_req.duration_seconds,
+        "ended_at": call_req.ended_at,
+    }
+
+
+@router.get("/pending-disposition")
+def get_pending_disposition(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Return the most recent ended call for this user that does not yet have a saved disposition."""
+    recent = (
+        db.query(CallRequest)
+        .filter(CallRequest.staff_id == current_user.id, CallRequest.status == "Ended")
+        .order_by(CallRequest.ended_at.desc())
+        .first()
+    )
+    if not recent or recent.call_log is not None:
+        return {"pending": None}
+    return {
+        "pending": {
+            "id": recent.id,
+            "lead_id": recent.lead_id,
+            "customer_name": recent.customer_name,
+            "phone_number": recent.phone_number,
+            "duration_seconds": recent.duration_seconds,
+            "requested_at": recent.requested_at,
+            "ended_at": recent.ended_at,
+        }
+    }
+
+
 @router.get("/history")
-def call_history(limit: int = 50, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def call_history(limit: int = 100, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     query = db.query(CallRequest)
     if current_user.role.name != "ADMIN":
         query = query.filter(CallRequest.staff_id == current_user.id)
@@ -146,19 +231,66 @@ def call_history(limit: int = 50, db: Session = Depends(get_db), current_user: U
             "id": c.id,
             "request_uid": c.request_uid,
             "lead_id": c.lead_id,
-            "customer_name": c.customer_name,
+            "customer_name": c.lead.customer_name if c.lead else c.customer_name,
             "phone_number": c.phone_number,
             "staff_id": c.staff_id,
             "status": c.status,
             "requested_at": c.requested_at,
             "delivered_at": c.delivered_at,
             "dialler_opened_at": c.dialler_opened_at,
+            "connected_at": c.connected_at,
+            "ended_at": c.ended_at,
+            "duration_seconds": c.duration_seconds,
             "outcome": c.call_log.outcome if c.call_log else None,
             "remarks": c.call_log.remarks if c.call_log else None,
+            "recording_status": "Uploaded" if (c.call_log and c.call_log.recording_filename) else c.recording_status,
+            "recording_error": c.recording_error,
             "has_recording": bool(c.call_log and c.call_log.recording_filename),
         }
         for c in items
     ]
+
+
+@router.get("/{call_request_id}")
+def get_call_status(call_request_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    c = db.query(CallRequest).filter(CallRequest.id == call_request_id).first()
+    if not c:
+        raise HTTPException(status_code=404, detail="Call request not found.")
+    if current_user.role.name != "ADMIN" and c.staff_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized.")
+    return {
+        "id": c.id,
+        "request_uid": c.request_uid,
+        "lead_id": c.lead_id,
+        "customer_name": c.lead.customer_name if c.lead else c.customer_name,
+        "phone_number": c.phone_number,
+        "status": c.status,
+        "requested_at": c.requested_at,
+        "connected_at": c.connected_at,
+        "ended_at": c.ended_at,
+        "duration_seconds": c.duration_seconds,
+        "recording_status": "Uploaded" if (c.call_log and c.call_log.recording_filename) else c.recording_status,
+        "has_disposition": c.call_log is not None,
+    }
+
+
+@router.post("/{call_request_id}/recording-status")
+def update_recording_status(
+    call_request_id: int,
+    payload: RecordingStatusUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(_resolve_user_or_device),
+):
+    call_req = db.query(CallRequest).filter(CallRequest.id == call_request_id).first()
+    if not call_req:
+        raise HTTPException(status_code=404, detail="Call request not found.")
+    if current_user.role.name != "ADMIN" and call_req.staff_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized.")
+    if not (call_req.call_log and call_req.call_log.recording_filename):
+        call_req.recording_status = payload.status
+        call_req.recording_error = payload.error
+        db.commit()
+    return {"status": call_req.recording_status}
 
 
 @router.post("/{call_request_id}/recording")
@@ -166,7 +298,7 @@ async def upload_recording(
     call_request_id: int,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(_resolve_user_or_device),
 ):
     call_req = db.query(CallRequest).filter(CallRequest.id == call_request_id).first()
     if not call_req:
@@ -174,10 +306,19 @@ async def upload_recording(
     if current_user.role.name != "ADMIN" and call_req.staff_id != current_user.id:
         raise HTTPException(status_code=403, detail="Not authorized.")
 
+    if call_req.call_log and call_req.call_log.recording_filename:
+        return {"message": "Recording already uploaded.", "filename": call_req.call_log.recording_filename}
+
+    content = await file.read()
+    if not content:
+        call_req.recording_status = "Failed"
+        call_req.recording_error = "Empty recording file"
+        db.commit()
+        raise HTTPException(status_code=400, detail="Empty recording file.")
+
     ext = Path(file.filename or "audio.m4a").suffix.lower() or ".m4a"
     safe_name = f"call_{call_request_id}_{uuid.uuid4().hex[:8]}{ext}"
     dest = RECORDINGS_DIR / safe_name
-    content = await file.read()
     dest.write_bytes(content)
 
     log = db.query(CallLog).filter(CallLog.call_request_id == call_req.id).first()
@@ -185,17 +326,33 @@ async def upload_recording(
         log = CallLog(
             call_request_id=call_req.id,
             lead_id=call_req.lead_id,
-            staff_id=current_user.id,
+            staff_id=call_req.staff_id or current_user.id,
             outcome="Connected",
         )
         db.add(log)
     log.recording_filename = safe_name
+    call_req.recording_status = "Uploaded"
+    call_req.recording_error = None
     db.commit()
-    return {"message": "Recording uploaded.", "filename": safe_name}
+    return {"message": "Recording uploaded.", "filename": safe_name, "recording_status": "Uploaded"}
 
 
 @router.get("/{call_request_id}/recording")
-def get_recording(call_request_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def get_recording(
+    call_request_id: int,
+    token: Optional[str] = Query(default=None),
+    credentials: HTTPAuthorizationCredentials | None = Depends(security_scheme),
+    db: Session = Depends(get_db),
+):
+    raw_token = (credentials.credentials if credentials else None) or token
+    if not raw_token:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    payload = decode_access_token(raw_token)
+    user_id = int(payload["sub"])
+    current_user = db.query(User).filter(User.id == user_id, User.is_active == True).first()
+    if not current_user:
+        raise HTTPException(status_code=401, detail="User not found.")
+
     call_req = db.query(CallRequest).filter(CallRequest.id == call_request_id).first()
     if not call_req or not call_req.call_log or not call_req.call_log.recording_filename:
         raise HTTPException(status_code=404, detail="Recording not found.")

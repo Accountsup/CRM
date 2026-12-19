@@ -29,7 +29,7 @@ export const SettingsPage: React.FC = () => {
       <div className="bg-white rounded-xl border border-slate-200 p-4 flex items-center justify-between">
         <div>
           <h3 className="text-sm font-semibold text-slate-800">Database Backups</h3>
-          <p className="text-xs text-slate-500">Backend API: {getApiBaseUrl()}</p>
+          <p className="text-xs text-slate-500">Export and download a full snapshot of MO CRM data.</p>
         </div>
         <button
           onClick={createBackup}

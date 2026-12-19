@@ -17,7 +17,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const saved = localStorage.getItem('aman_crm_user');
     return saved ? JSON.parse(saved) : null;
   });
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem('aman_crm_token'));
+  const [token, setToken] = useState<string | null>(() => {
+    const hash = window.location.hash;
+    if (hash.startsWith('#sso=')) {
+      const ssoToken = decodeURIComponent(hash.slice(5));
+      if (ssoToken) {
+        localStorage.setItem('aman_crm_token', ssoToken);
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        return ssoToken;
+      }
+    }
+    return localStorage.getItem('aman_crm_token');
+  });
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {

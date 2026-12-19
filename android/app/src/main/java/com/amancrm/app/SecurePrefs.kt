@@ -34,7 +34,11 @@ class SecurePrefs(context: Context) {
         get() = prefs.getString("username", null)
         set(value) = prefs.edit().putString("username", value).apply()
 
+    var jwtToken: String?
+        get() = prefs.getString("jwt_token", null)
+        set(value) = prefs.edit().putString("jwt_token", value).apply()
+
     fun clearPairing() {
-        prefs.edit().remove("device_token").remove("staff_name").remove("username").apply()
+        prefs.edit().remove("device_token").remove("jwt_token").remove("staff_name").remove("username").apply()
     }
 }

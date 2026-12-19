@@ -19,12 +19,6 @@ services:
     rootDir: frontend
     buildCommand: npm install && npm run build
     staticPublishPath: dist
-    envVars:
-      - key: VITE_API_URL
-        fromService:
-          type: web
-          name: aman-crm-backend
-          property: url
 
 databases:
   - name: aman-crm-db

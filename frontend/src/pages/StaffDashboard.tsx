@@ -41,7 +41,7 @@ export const StaffDashboard: React.FC<Props> = ({ onNavigate }) => {
             <div className="text-xs text-slate-500">
               {data.device_online
                 ? 'Connected and ready to receive click-to-dial requests.'
-                : 'Offline — Open AMAN CRM app on your Android phone to enable click-to-dial.'}
+                : 'Offline — Open MO CRM app on your Android phone to enable click-to-dial.'}
             </div>
           </div>
         </div>

@@ -54,7 +54,7 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate }) => {
     { label: 'Overdue Follow-ups', value: c.overdue_followups, icon: AlertTriangle, color: 'text-rose-600', target: 'followups' },
     { label: 'Hot Leads', value: c.hot_leads, icon: Flame, color: 'text-orange-600', target: 'hot' },
     { label: 'Converted Leads', value: c.converted_leads, icon: CheckCircle2, color: 'text-emerald-700', target: 'leads' },
-    { label: 'Active Staff', value: c.active_staff, icon: Activity, color: 'text-navy-700', target: 'staff' },
+    { label: 'Active Advisors', value: c.active_staff, icon: Activity, color: 'text-navy-700', target: 'staff' },
   ];
 
   return (
@@ -83,7 +83,7 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate }) => {
       {/* Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-          <h3 className="text-sm font-semibold text-slate-800 mb-3">Staff-wise Lead Allocation & Calls</h3>
+          <h3 className="text-sm font-semibold text-slate-800 mb-3">Advisor-wise Lead Allocation & Calls</h3>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={data.charts.staff_allocation}>
@@ -125,7 +125,7 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate }) => {
       {/* Staff Activity Table */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-slate-800">Staff Activity & Device Status</h3>
+          <h3 className="text-sm font-semibold text-slate-800">Advisor Activity & Device Status</h3>
           <button
             onClick={exportDailyReport}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-950 hover:bg-indigo-900 text-white text-xs font-semibold"
@@ -182,7 +182,7 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate }) => {
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold"
                     >
                       <LogIn className="w-3.5 h-3.5" />
-                      Open Staff View
+                      Open Advisor View
                     </button>
                   </td>
                 </tr>
@@ -190,7 +190,7 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate }) => {
               {data.staff_activity.length === 0 && (
                 <tr>
                   <td colSpan={8} className="px-4 py-6 text-center text-slate-400">
-                    No staff accounts created yet. Go to Staff & Devices to add staff.
+                    No advisor accounts created yet. Go to Advisors & Devices to add advisors.
                   </td>
                 </tr>
               )}
@@ -205,7 +205,7 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate }) => {
           <div className="w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
             <div className="bg-indigo-950 text-white px-5 py-3.5 flex items-center justify-between">
               <div>
-                <div className="text-sm font-bold">{staffDash.staff?.full_name} — Staff Dashboard</div>
+                <div className="text-sm font-bold">{staffDash.staff?.full_name} — Advisor Dashboard</div>
                 <div className="text-[11px] text-indigo-200">@{staffDash.staff?.username}</div>
               </div>
               <button onClick={() => setStaffDash(null)} className="p-1 rounded hover:bg-white/10">

@@ -56,7 +56,7 @@ class CallService : Service() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
-        startForeground(1, buildNotification("Connecting to AMAN CRM..."))
+        startForeground(1, buildNotification("Connecting to MO CRM..."))
 
         prefs = SecurePrefs(this)
         wsManager = WebSocketManager(
@@ -349,7 +349,7 @@ class CallService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "AMAN CRM Call Service",
+                "MO CRM Call Service",
                 NotificationManager.IMPORTANCE_LOW
             )
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)

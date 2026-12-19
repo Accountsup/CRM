@@ -61,7 +61,7 @@ export const DashboardLayout: React.FC<Props> = ({
     { id: 'unassigned', label: 'Unassigned', icon: UserPlus, pill: 'bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-sm' },
     { id: 'followups', label: 'Followups', icon: CalendarClock, pill: 'bg-gradient-to-r from-fuchsia-600 to-purple-600 text-white shadow-sm' },
     { id: 'hot', label: 'Hot Followups', icon: Flame, pill: 'bg-gradient-to-r from-rose-600 to-red-600 text-white shadow-sm' },
-    { id: 'staff', label: 'Staff & Devices', icon: ShieldCheck, pill: '' },
+    { id: 'staff', label: 'Advisors & Devices', icon: ShieldCheck, pill: '' },
     { id: 'settings', label: 'Settings & Backups', icon: Settings, pill: '' },
   ];
 
@@ -132,7 +132,7 @@ export const DashboardLayout: React.FC<Props> = ({
         <div className="p-3.5 border-t border-slate-200 bg-slate-50">
           <div className="text-xs font-bold text-slate-800 truncate">{user?.full_name}</div>
           <div className="text-[11px] text-slate-500">
-            {user?.role} • @{user?.username}
+            {user?.role === 'STAFF' ? 'ADVISOR' : user?.role} • @{user?.username}
           </div>
         </div>
       </aside>

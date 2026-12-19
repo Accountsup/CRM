@@ -50,13 +50,13 @@ export const StaffManagementPage: React.FC = () => {
       {/* Staff Accounts */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-slate-800">Staff Accounts</h3>
+          <h3 className="text-sm font-semibold text-slate-800">Advisor Accounts</h3>
           <button
             onClick={() => setShowAdd(true)}
             className="flex items-center gap-1.5 px-3 py-1.5 bg-navy-900 text-white text-xs font-semibold rounded-lg"
           >
             <UserPlus className="w-3.5 h-3.5" />
-            Add Staff
+            Add Advisor
           </button>
         </div>
         <table className="w-full text-left text-xs">
@@ -74,7 +74,7 @@ export const StaffManagementPage: React.FC = () => {
               <tr key={u.id}>
                 <td className="px-4 py-2.5 font-semibold text-slate-900">{u.full_name}</td>
                 <td className="px-4 py-2.5 text-slate-500">@{u.username}</td>
-                <td className="px-4 py-2.5">{u.role}</td>
+                <td className="px-4 py-2.5">{u.role === 'STAFF' ? 'ADVISOR' : u.role}</td>
                 <td className="px-4 py-2.5">
                   <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
                     u.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
@@ -112,7 +112,7 @@ export const StaffManagementPage: React.FC = () => {
         <table className="w-full text-left text-xs">
           <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
             <tr>
-              <th className="px-4 py-2.5 font-semibold">Staff</th>
+              <th className="px-4 py-2.5 font-semibold">Advisor</th>
               <th className="px-4 py-2.5 font-semibold">Device Name</th>
               <th className="px-4 py-2.5 font-semibold">Model</th>
               <th className="px-4 py-2.5 font-semibold">Connection</th>
@@ -160,7 +160,7 @@ export const StaffManagementPage: React.FC = () => {
       {showAdd && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
           <form onSubmit={handleCreate} className="bg-white rounded-xl w-full max-w-md p-5 space-y-3 shadow-2xl">
-            <h3 className="text-base font-bold text-slate-900">Create Staff Account</h3>
+            <h3 className="text-base font-bold text-slate-900">Create Advisor Account</h3>
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">Full Name *</label>
               <input

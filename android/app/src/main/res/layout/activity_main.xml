@@ -82,7 +82,7 @@
                 android:id="@+id/tvStaffInfo"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Staff"
+                android:text="Advisor"
                 android:textSize="16sp"
                 android:textStyle="bold"
                 android:textColor="#0A1628"
@@ -128,7 +128,7 @@
                 android:id="@+id/btnOpenWebCrm"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Open Staff CRM Dashboard"
+                android:text="Open Advisor CRM Dashboard"
                 android:layout_marginBottom="12dp"
                 android:backgroundTint="#059669"
                 android:textColor="#FFFFFF" />

@@ -190,7 +190,7 @@ class MainActivity : AppCompatActivity() {
         if (prefs.deviceToken != null) {
             layoutLogin.visibility = View.GONE
             layoutHome.visibility = View.VISIBLE
-            tvStaffInfo.text = "${prefs.staffName ?: "Staff"} (@${prefs.username ?: ""})"
+            tvStaffInfo.text = "${prefs.staffName ?: "Advisor"} (@${prefs.username ?: ""})"
             tvStatus.text = "Status: ${CallService.currentStatus}"
             startCallService(reconnect = true)
             openWebCrm()

@@ -70,6 +70,38 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
     }
   }, [target, checkDeviceStatus, deviceOnline]);
 
+  // Auto-lookup saved contact details when typing a number manually
+  useEffect(() => {
+    if (target) return;
+    const digits = phone.replace(/\D/g, '');
+    if (digits.length < 7) {
+      if (!callRequestId) {
+        setCustomerName('');
+        setLeadId(null);
+      }
+      return;
+    }
+    const lastDigits = digits.length >= 10 ? digits.slice(-10) : digits;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await api.get('/api/leads', { params: { search: lastDigits } });
+        const match = Array.isArray(res.data)
+          ? res.data.find((l: any) => l.mobile_number.replace(/\D/g, '').endsWith(lastDigits))
+          : null;
+        if (match) {
+          setLeadId(match.id);
+          setCustomerName(match.customer_name);
+        } else {
+          setLeadId(null);
+          setCustomerName('');
+        }
+      } catch {
+        // ignore lookup errors
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [phone, target, callRequestId]);
+
   const loadHistory = async () => {
     try {
       const res = await api.get('/api/calls/history?limit=8');

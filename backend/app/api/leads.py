@@ -9,8 +9,8 @@ from sqlalchemy import or_
 import openpyxl
 
 from app.database.session import get_db
-from app.models.models import Lead, LeadAssignment, LeadRemark, FollowUp, CallRequest, User
-from app.schemas.schemas import LeadCreate, LeadUpdate, LeadOut, LeadAssignRequest, LeadRemarkCreate
+from app.models.models import Lead, LeadAssignment, LeadRemark, FollowUp, CallRequest, CallLog, User
+from app.schemas.schemas import LeadCreate, LeadUpdate, LeadOut, LeadAssignRequest, LeadRemarkCreate, PhoneSyncRequest
 from app.security.auth import get_current_user, require_admin, log_audit, get_client_ip
 
 router = APIRouter(prefix="/api/leads", tags=["Leads"])
@@ -331,3 +331,109 @@ def export_leads_csv(db: Session = Depends(get_db), admin: User = Depends(requir
         media_type="text/csv",
         headers={"Content-Disposition": "attachment; filename=aman_crm_leads.csv"},
     )
+
+
+def _normalize_digits(phone: str) -> str:
+    digits = "".join(ch for ch in phone if ch.isdigit())
+    return digits[-10:] if len(digits) >= 10 else digits
+
+
+@router.post("/sync-phone")
+def sync_phone_contacts_and_calls(
+    payload: PhoneSyncRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Sync saved Android phone contacts and recent call logs into CRM without duplicates."""
+    existing_leads = db.query(Lead).all()
+    by_digits: dict[str, Lead] = {}
+    for l in existing_leads:
+        d = _normalize_digits(l.mobile_number)
+        if d:
+            by_digits[d] = l
+
+    contacts_added = 0
+    contacts_updated = 0
+    for c in payload.contacts:
+        digits = _normalize_digits(c.phone)
+        name = c.name.strip()
+        if len(digits) < 7 or not name:
+            continue
+        existing = by_digits.get(digits)
+        if existing:
+            if existing.customer_name.startswith("Unknown ("):
+                existing.customer_name = name
+                existing.updated_by_id = current_user.id
+                contacts_updated += 1
+        else:
+            lead = Lead(
+                customer_name=name,
+                mobile_number=c.phone.strip(),
+                lead_source="Phone Sync",
+                lead_status="New",
+                assigned_to_id=current_user.id,
+                created_by_id=current_user.id,
+                updated_by_id=current_user.id,
+            )
+            db.add(lead)
+            db.flush()
+            by_digits[digits] = lead
+            contacts_added += 1
+
+    calls_synced = 0
+    for cl in payload.call_logs:
+        digits = _normalize_digits(cl.phone)
+        if len(digits) < 7:
+            continue
+        req_uid = f"sync_{current_user.id}_{cl.timestamp_ms}_{digits}"
+        if db.query(CallRequest).filter(CallRequest.request_uid == req_uid).first():
+            continue
+
+        lead = by_digits.get(digits)
+        if not lead:
+            c_name = (cl.name or "").strip() or f"Unknown ({cl.phone.strip()})"
+            lead = Lead(
+                customer_name=c_name,
+                mobile_number=cl.phone.strip(),
+                lead_source="Phone Sync",
+                lead_status="Contacted" if cl.duration_sec > 0 else "New",
+                assigned_to_id=current_user.id,
+                created_by_id=current_user.id,
+                updated_by_id=current_user.id,
+            )
+            db.add(lead)
+            db.flush()
+            by_digits[digits] = lead
+
+        call_dt = datetime.fromtimestamp(cl.timestamp_ms / 1000.0, tz=timezone.utc)
+        call_req = CallRequest(
+            request_uid=req_uid,
+            lead_id=lead.id,
+            staff_id=current_user.id,
+            customer_name=lead.customer_name,
+            phone_number=cl.phone.strip(),
+            status=cl.call_type,
+            requested_at=call_dt,
+        )
+        db.add(call_req)
+        db.flush()
+
+        outcome = "Connected" if cl.duration_sec > 0 else ("No Answer" if cl.call_type != "Missed" else "Missed Call")
+        db.add(CallLog(
+            call_request_id=call_req.id,
+            lead_id=lead.id,
+            staff_id=current_user.id,
+            outcome=outcome,
+            remarks=f"Synced {cl.call_type} call ({cl.duration_sec}s)",
+            logged_at=call_dt,
+        ))
+        if not lead.last_contact_date or call_dt > lead.last_contact_date:
+            lead.last_contact_date = call_dt
+        calls_synced += 1
+
+    db.commit()
+    return {
+        "contacts_added": contacts_added,
+        "contacts_updated": contacts_updated,
+        "calls_synced": calls_synced,
+    }

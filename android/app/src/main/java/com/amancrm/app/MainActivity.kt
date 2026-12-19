@@ -9,7 +9,10 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.CallLog
+import android.provider.ContactsContract
 import android.provider.Settings
+import org.json.JSONArray
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebStorage
@@ -106,7 +109,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun requestRequiredPermissions() {
-        val perms = mutableListOf(Manifest.permission.CALL_PHONE)
+        val perms = mutableListOf(
+            Manifest.permission.CALL_PHONE,
+            Manifest.permission.READ_CONTACTS,
+            Manifest.permission.READ_CALL_LOG
+        )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             perms.add(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -277,6 +284,8 @@ class MainActivity : AppCompatActivity() {
                 prefs.staffName = json.getString("full_name")
                 prefs.username = json.getString("username")
 
+                syncPhoneContactsAndCalls(server, jwt)
+
                 runOnUiThread {
                     clearWebViewSession()
                     Toast.makeText(this@MainActivity, "Device Paired!", Toast.LENGTH_SHORT).show()
@@ -284,6 +293,94 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
+    }
+
+    private fun syncPhoneContactsAndCalls(server: String, jwt: String) {
+        Thread {
+            try {
+                val contactsArr = JSONArray()
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+                    val seenPhones = HashSet<String>()
+                    contentResolver.query(
+                        ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                        arrayOf(
+                            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                            ContactsContract.CommonDataKinds.Phone.NUMBER
+                        ),
+                        null, null, null
+                    )?.use { cursor ->
+                        val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                        val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                        while (cursor.moveToNext() && contactsArr.length() < 500) {
+                            val name = if (nameIdx >= 0) cursor.getString(nameIdx)?.trim() ?: "" else ""
+                            val num = if (numIdx >= 0) cursor.getString(numIdx)?.trim() ?: "" else ""
+                            if (name.isNotEmpty() && num.length >= 7 && seenPhones.add(num)) {
+                                contactsArr.put(JSONObject().apply {
+                                    put("name", name)
+                                    put("phone", num)
+                                })
+                            }
+                        }
+                    }
+                }
+
+                val callsArr = JSONArray()
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED) {
+                    contentResolver.query(
+                        CallLog.Calls.CONTENT_URI,
+                        arrayOf(
+                            CallLog.Calls.CACHED_NAME,
+                            CallLog.Calls.NUMBER,
+                            CallLog.Calls.TYPE,
+                            CallLog.Calls.DATE,
+                            CallLog.Calls.DURATION
+                        ),
+                        null, null, "${CallLog.Calls.DATE} DESC"
+                    )?.use { cursor ->
+                        val nameIdx = cursor.getColumnIndex(CallLog.Calls.CACHED_NAME)
+                        val numIdx = cursor.getColumnIndex(CallLog.Calls.NUMBER)
+                        val typeIdx = cursor.getColumnIndex(CallLog.Calls.TYPE)
+                        val dateIdx = cursor.getColumnIndex(CallLog.Calls.DATE)
+                        val durIdx = cursor.getColumnIndex(CallLog.Calls.DURATION)
+                        while (cursor.moveToNext() && callsArr.length() < 50) {
+                            val cName = if (nameIdx >= 0) cursor.getString(nameIdx) ?: "" else ""
+                            val num = if (numIdx >= 0) cursor.getString(numIdx)?.trim() ?: "" else ""
+                            val typeInt = if (typeIdx >= 0) cursor.getInt(typeIdx) else CallLog.Calls.OUTGOING_TYPE
+                            val dateMs = if (dateIdx >= 0) cursor.getLong(dateIdx) else System.currentTimeMillis()
+                            val durSec = if (durIdx >= 0) cursor.getInt(durIdx) else 0
+                            val typeStr = when (typeInt) {
+                                CallLog.Calls.INCOMING_TYPE -> "Incoming"
+                                CallLog.Calls.MISSED_TYPE -> "Missed"
+                                else -> "Outgoing"
+                            }
+                            if (num.length >= 7) {
+                                callsArr.put(JSONObject().apply {
+                                    put("name", cName)
+                                    put("phone", num)
+                                    put("call_type", typeStr)
+                                    put("timestamp_ms", dateMs)
+                                    put("duration_sec", durSec)
+                                })
+                            }
+                        }
+                    }
+                }
+
+                if (contactsArr.length() == 0 && callsArr.length() == 0) return@Thread
+
+                val syncBody = JSONObject().apply {
+                    put("contacts", contactsArr)
+                    put("call_logs", callsArr)
+                }
+                val req = Request.Builder()
+                    .url("$server/api/leads/sync-phone")
+                    .addHeader("Authorization", "Bearer $jwt")
+                    .post(syncBody.toString().toRequestBody("application/json".toMediaType()))
+                    .build()
+                httpClient.newCall(req).execute().close()
+            } catch (_: Exception) {
+            }
+        }.start()
     }
 
     override fun onDestroy() {

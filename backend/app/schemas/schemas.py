@@ -182,3 +182,22 @@ class DevicePairResponse(BaseModel):
 class SettingUpdate(BaseModel):
     key: str
     value: Optional[str] = None
+
+
+# --- Phone Contacts & Call Log Sync ---
+class PhoneContactItem(BaseModel):
+    name: str
+    phone: str
+
+
+class PhoneCallLogItem(BaseModel):
+    name: Optional[str] = None
+    phone: str
+    call_type: str = "Outgoing"
+    timestamp_ms: int
+    duration_sec: int = 0
+
+
+class PhoneSyncRequest(BaseModel):
+    contacts: List[PhoneContactItem] = []
+    call_logs: List[PhoneCallLogItem] = []

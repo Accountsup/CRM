@@ -3,7 +3,7 @@ import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell
 } from 'recharts';
-import { Users, UserCheck, UserMinus, PhoneCall, CalendarClock, AlertTriangle, Flame, CheckCircle2, UserPlus, Activity, Eye, X, Smartphone } from 'lucide-react';
+import { Users, UserCheck, UserMinus, PhoneCall, CalendarClock, AlertTriangle, Flame, CheckCircle2, UserPlus, Activity, Eye, X, Smartphone, Download } from 'lucide-react';
 import { api } from '../services/api';
 
 const COLORS = ['#0f213d', '#059669', '#d97706', '#2563eb', '#dc2626', '#7c3aed'];
@@ -20,6 +20,16 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate }) => {
   const openStaffDashboard = async (staffId: number) => {
     const res = await api.get(`/api/dashboard/staff/${staffId}`);
     setStaffDash(res.data);
+  };
+
+  const exportDailyReport = async () => {
+    const res = await api.get('/api/dashboard/admin/report/csv', { responseType: 'blob' });
+    const url = window.URL.createObjectURL(new Blob([res.data]));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `mo_crm_daily_report_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    window.URL.revokeObjectURL(url);
   };
 
   useEffect(() => {
@@ -112,8 +122,15 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate }) => {
 
       {/* Staff Activity Table */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-200">
+        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
           <h3 className="text-sm font-semibold text-slate-800">Staff Activity & Device Status</h3>
+          <button
+            onClick={exportDailyReport}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-950 hover:bg-indigo-900 text-white text-xs font-semibold"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Export Daily Report (CSV)
+          </button>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -123,6 +140,7 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate }) => {
                 <th className="px-4 py-2.5 font-semibold">Username</th>
                 <th className="px-4 py-2.5 font-semibold">Assigned Leads</th>
                 <th className="px-4 py-2.5 font-semibold">Calls Today</th>
+                <th className="px-4 py-2.5 font-semibold">Talk Time</th>
                 <th className="px-4 py-2.5 font-semibold">Pending Follow-ups</th>
                 <th className="px-4 py-2.5 font-semibold">Converted</th>
                 <th className="px-4 py-2.5 font-semibold">Android Device</th>
@@ -136,6 +154,7 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate }) => {
                   <td className="px-4 py-2.5 text-slate-500">@{s.username}</td>
                   <td className="px-4 py-2.5 font-semibold">{s.assigned_leads}</td>
                   <td className="px-4 py-2.5">{s.calls_today}</td>
+                  <td className="px-4 py-2.5 font-mono text-slate-700">{s.talk_time_formatted || '00:00:00'}</td>
                   <td className="px-4 py-2.5">{s.pending_followups}</td>
                   <td className="px-4 py-2.5 text-emerald-700 font-semibold">{s.converted_leads}</td>
                   <td className="px-4 py-2.5">

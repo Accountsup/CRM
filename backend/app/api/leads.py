@@ -437,3 +437,64 @@ def sync_phone_contacts_and_calls(
         "contacts_updated": contacts_updated,
         "calls_synced": calls_synced,
     }
+
+
+@router.post("/google-sheet-webhook")
+def google_sheet_webhook(
+    payload: dict,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Receive new leads from Google Sheets Apps Script and auto-assign round-robin to active staff."""
+    import os
+    from app.config import settings
+    from app.models.models import Role
+
+    expected = os.environ.get("GOOGLE_SHEET_SECRET") or settings.SECRET_KEY
+    provided = request.headers.get("X-Webhook-Secret", "")
+    if not provided or provided != expected:
+        raise HTTPException(status_code=401, detail="Invalid webhook secret.")
+
+    name = str(payload.get("customer_name") or "").strip()
+    mobile = str(payload.get("mobile_number") or "").strip()
+    if not name or len(_normalize_digits(mobile)) < 7:
+        raise HTTPException(status_code=400, detail="customer_name and valid mobile_number are required.")
+
+    digits = _normalize_digits(mobile)
+    for l in db.query(Lead).all():
+        if _normalize_digits(l.mobile_number) == digits:
+            return {"status": "duplicate", "lead_id": l.id}
+
+    assigned_id = None
+    assigned_username = str(payload.get("assigned_username") or "").strip().lower()
+    if assigned_username:
+        u = db.query(User).filter(User.username == assigned_username, User.is_active == True).first()
+        if u:
+            assigned_id = u.id
+
+    if assigned_id is None:
+        staff_role = db.query(Role).filter(Role.name == "STAFF").first()
+        if staff_role:
+            active_staff = (
+                db.query(User)
+                .filter(User.role_id == staff_role.id, User.is_active == True)
+                .order_by(User.id.asc())
+                .all()
+            )
+            if active_staff:
+                counts = {u.id: db.query(Lead).filter(Lead.assigned_to_id == u.id).count() for u in active_staff}
+                assigned_id = min(counts, key=counts.get)
+
+    lead = Lead(
+        customer_name=name,
+        mobile_number=mobile,
+        city=str(payload.get("city") or "").strip() or None,
+        product_interest=str(payload.get("product_interest") or "").strip() or None,
+        lead_source="Google Sheet",
+        lead_status="New",
+        assigned_to_id=assigned_id,
+    )
+    db.add(lead)
+    db.commit()
+    db.refresh(lead)
+    return {"status": "created", "lead_id": lead.id, "assigned_to_id": assigned_id}

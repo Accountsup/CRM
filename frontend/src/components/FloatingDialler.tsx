@@ -283,12 +283,13 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
     }
   };
 
-  const handleSaveOutcome = async () => {
+  const handleSaveOutcome = async (callNext = false) => {
     if (!callRequestId) return;
     if (!outcome) {
       setDispositionError('Please select a call disposition before saving.');
       return;
     }
+    const prevLeadId = leadId;
     setDispositionError('');
     setLoading(true);
     try {
@@ -331,6 +332,33 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
       setCallStatus('Ready');
       setShowDisposition(false);
       onClearTarget();
+
+      if (callNext) {
+        const leadsRes = await api.get('/api/leads');
+        const nextLead = Array.isArray(leadsRes.data)
+          ? leadsRes.data.find((l: any) => l.id !== prevLeadId && (l.lead_status === 'New' || l.lead_status === 'Not Contacted' || l.lead_status === 'Follow-up Required'))
+            || leadsRes.data.find((l: any) => l.id !== prevLeadId)
+          : null;
+        if (nextLead) {
+          setLeadId(nextLead.id);
+          setCustomerName(nextLead.customer_name);
+          setPhone(nextLead.mobile_number);
+          setStatusText(`Loaded next lead: ${nextLead.customer_name}`);
+          if (deviceOnline) {
+            const callRes = await api.post('/api/calls/request', {
+              lead_id: nextLead.id,
+              phone_number: nextLead.mobile_number,
+            });
+            setCallRequestId(callRes.data.id);
+            localStorage.setItem('mo_crm_active_call_id', String(callRes.data.id));
+            setCallStatus(callRes.data.status);
+            setCallDateTime(new Date().toISOString());
+            setStatusText(callRes.data.status === 'Device Offline' ? 'Device Offline' : 'Ringing / Dialling...');
+          }
+        } else {
+          setStatusText('No more leads in queue');
+        }
+      }
     } catch (err: any) {
       setDispositionError(err.response?.data?.detail || 'Failed to save disposition');
     } finally {
@@ -641,22 +669,31 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 pt-1">
+              <div className="flex flex-wrap justify-end gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => setShowDisposition(false)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg"
+                  className="px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg"
                 >
                   Minimize
                 </button>
                 <button
                   type="button"
-                  onClick={handleSaveOutcome}
+                  onClick={() => handleSaveOutcome(false)}
                   disabled={loading}
-                  className="flex items-center gap-1.5 px-4 py-2 bg-indigo-950 hover:bg-indigo-900 text-white text-xs font-semibold rounded-lg disabled:opacity-50"
+                  className="flex items-center gap-1.5 px-3.5 py-2 bg-indigo-950 hover:bg-indigo-900 text-white text-xs font-semibold rounded-lg disabled:opacity-50"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   {saveName.trim() ? 'Save Contact & Disposition' : 'Save Disposition'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSaveOutcome(true)}
+                  disabled={loading}
+                  className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-lg disabled:opacity-50"
+                >
+                  <Phone className="w-3.5 h-3.5" />
+                  Save & Call Next
                 </button>
               </div>
             </div>

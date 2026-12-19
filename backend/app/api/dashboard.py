@@ -1,5 +1,8 @@
+import csv
+import io
 from datetime import date, datetime, timezone
 from fastapi import APIRouter, Depends
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from app.database.session import get_db
@@ -8,6 +11,70 @@ from app.security.auth import get_current_user, require_admin
 from app.websocket.manager import manager
 
 router = APIRouter(prefix="/api/dashboard", tags=["Dashboard"])
+
+
+def _fmt_hhmmss(seconds: int) -> str:
+    s = max(0, int(seconds or 0))
+    return f"{s // 3600:02d}:{(s % 3600) // 60:02d}:{s % 60:02d}"
+
+
+def _build_staff_activity(db: Session) -> list[dict]:
+    today = date.today()
+    today_start = datetime.combine(today, datetime.min.time()).replace(tzinfo=timezone.utc)
+    staff_role = db.query(Role).filter(Role.name == "STAFF").first()
+    staff_users = db.query(User).filter(User.role_id == staff_role.id).all() if staff_role else []
+    rows = []
+    for u in staff_users:
+        u_leads = db.query(Lead).filter(Lead.assigned_to_id == u.id).count()
+        u_calls_q = db.query(CallRequest).filter(CallRequest.staff_id == u.id, CallRequest.requested_at >= today_start)
+        u_calls = u_calls_q.count()
+        u_talk_sec = (
+            db.query(func.coalesce(func.sum(CallRequest.duration_seconds), 0))
+            .filter(CallRequest.staff_id == u.id, CallRequest.requested_at >= today_start)
+            .scalar()
+        ) or 0
+        u_pending_fu = db.query(FollowUp).filter(FollowUp.assigned_to_id == u.id, FollowUp.is_completed == False).count()
+        u_converted = db.query(Lead).filter(Lead.assigned_to_id == u.id, Lead.lead_status.in_(["Converted", "Success"])).count()
+        rows.append({
+            "id": u.id,
+            "full_name": u.full_name,
+            "username": u.username,
+            "assigned_leads": u_leads,
+            "calls_today": u_calls,
+            "talk_time_seconds": int(u_talk_sec),
+            "talk_time_formatted": _fmt_hhmmss(int(u_talk_sec)),
+            "pending_followups": u_pending_fu,
+            "converted_leads": u_converted,
+            "last_activity": u.last_activity_at,
+            "device_online": manager.is_user_online(u.id),
+            "is_active": u.is_active,
+        })
+    return rows
+
+
+@router.get("/admin/report/csv")
+def export_daily_report_csv(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    rows = _build_staff_activity(db)
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["Employee Name", "Username", "Assigned Leads", "Calls Today", "Talk Time (HH:MM:SS)", "Pending Follow-ups", "Converted", "Device Online"])
+    for r in rows:
+        writer.writerow([
+            r["full_name"],
+            r["username"],
+            r["assigned_leads"],
+            r["calls_today"],
+            r["talk_time_formatted"],
+            r["pending_followups"],
+            r["converted_leads"],
+            "Online" if r["device_online"] else "Offline",
+        ])
+    output.seek(0)
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": f"attachment; filename=mo_crm_daily_report_{date.today().isoformat()}.csv"},
+    )
 
 
 @router.get("/admin")
@@ -25,32 +92,11 @@ def admin_dashboard(db: Session = Depends(get_db), admin: User = Depends(require
     hot_leads = db.query(Lead).filter(Lead.lead_status == "Hot Lead").count()
     converted_leads = db.query(Lead).filter(Lead.lead_status.in_(["Converted", "Success"])).count()
 
-    staff_role = db.query(Role).filter(Role.name == "STAFF").first()
-    staff_users = db.query(User).filter(User.role_id == staff_role.id).all() if staff_role else []
-    active_staff = sum(1 for u in staff_users if u.is_active)
-
     # Charts
     source_rows = db.query(Lead.lead_source, func.count(Lead.id)).group_by(Lead.lead_source).all()
     status_rows = db.query(Lead.lead_status, func.count(Lead.id)).group_by(Lead.lead_status).all()
-
-    staff_activity = []
-    for u in staff_users:
-        u_leads = db.query(Lead).filter(Lead.assigned_to_id == u.id).count()
-        u_calls = db.query(CallRequest).filter(CallRequest.staff_id == u.id, CallRequest.requested_at >= today_start).count()
-        u_pending_fu = db.query(FollowUp).filter(FollowUp.assigned_to_id == u.id, FollowUp.is_completed == False).count()
-        u_converted = db.query(Lead).filter(Lead.assigned_to_id == u.id, Lead.lead_status.in_(["Converted", "Success"])).count()
-        staff_activity.append({
-            "id": u.id,
-            "full_name": u.full_name,
-            "username": u.username,
-            "assigned_leads": u_leads,
-            "calls_today": u_calls,
-            "pending_followups": u_pending_fu,
-            "converted_leads": u_converted,
-            "last_activity": u.last_activity_at,
-            "device_online": manager.is_user_online(u.id),
-            "is_active": u.is_active,
-        })
+    staff_activity = _build_staff_activity(db)
+    active_staff = sum(1 for s in staff_activity if s["is_active"])
 
     return {
         "cards": {

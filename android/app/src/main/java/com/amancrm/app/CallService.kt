@@ -14,6 +14,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.provider.MediaStore
 import android.telecom.TelecomManager
 import android.telephony.PhoneStateListener
 import android.telephony.TelephonyCallback
@@ -49,6 +50,8 @@ class CallService : Service() {
     private var telephonyManager: TelephonyManager? = null
     private var telephonyCallback: Any? = null
     private var phoneStateListener: PhoneStateListener? = null
+    private var callStateRegistered: Boolean = false
+    private val uploadedUris = HashSet<String>()
 
     override fun onCreate() {
         super.onCreate()
@@ -69,7 +72,12 @@ class CallService : Service() {
                 lastCallRequestId = callReqId
                 wasOffhook = false
                 lastCallTimestamp = System.currentTimeMillis()
+                registerCallStateObserver()
                 placeCall(phoneNumber)
+                if (!callStateRegistered) {
+                    // Fallback: still scan for recording if READ_PHONE_STATE wasn't granted
+                    handler.postDelayed({ scheduleRecordingScan() }, 20_000)
+                }
             },
             onEndCall = { _ ->
                 endActiveCall()
@@ -81,6 +89,7 @@ class CallService : Service() {
 
     @Suppress("DEPRECATION")
     private fun registerCallStateObserver() {
+        if (callStateRegistered) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) return
         telephonyManager = getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -100,6 +109,7 @@ class CallService : Service() {
             phoneStateListener = listener
             telephonyManager?.listen(listener, PhoneStateListener.LISTEN_CALL_STATE)
         }
+        callStateRegistered = true
     }
 
     private fun handlePhoneState(state: Int) {
@@ -134,6 +144,7 @@ class CallService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        registerCallStateObserver()
         if (prefs.deviceToken != null && (currentStatus == "Disconnected" || intent?.action == "RECONNECT")) {
             wsManager.disconnect()
             wsManager.connect()
@@ -174,6 +185,10 @@ class CallService : Service() {
     }
 
     private fun scanAndUploadNewRecording(targetCallId: Int): Boolean {
+        // 1. Primary: Query MediaStore (works on Android 10-16 with Scoped Storage & all OEM recorders)
+        if (scanMediaStoreForRecording(targetCallId)) return true
+
+        // 2. Fallback: Direct folder scan for older Android versions
         val root = Environment.getExternalStorageDirectory()
         val folders = listOf(
             File(root, "Recordings/Call"),
@@ -182,12 +197,14 @@ class CallService : Service() {
             File(root, "CallRecordings"),
             File(root, "Sounds/CallRecordings"),
             File(root, "Record/Call"),
-            File(root, "Music/Recordings/Call Recordings")
+            File(root, "Music/Recordings/Call Recordings"),
+            File(root, "Audio/Call")
         )
+        val minTimestampMs = lastCallTimestamp - 10_000L
         for (dir in folders) {
             if (!dir.exists() || !dir.isDirectory) continue
             val files = dir.listFiles()?.filter {
-                it.isFile && it.length() > 0 && it.lastModified() >= lastCallTimestamp && !uploadedFiles.contains(it.absolutePath)
+                it.isFile && it.length() > 0 && it.lastModified() >= minTimestampMs && !uploadedFiles.contains(it.absolutePath)
             }?.sortedByDescending { it.lastModified() } ?: continue
 
             val newest = files.firstOrNull() ?: continue
@@ -196,6 +213,75 @@ class CallService : Service() {
             return true
         }
         return false
+    }
+
+    private fun scanMediaStoreForRecording(targetCallId: Int): Boolean {
+        val hasPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
+        } else {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        }
+        if (!hasPerm) return false
+
+        val minDateSec = (lastCallTimestamp / 1000L) - 10L
+        val projection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            arrayOf(
+                MediaStore.Audio.Media._ID,
+                MediaStore.Audio.Media.DISPLAY_NAME,
+                MediaStore.Audio.Media.DATE_MODIFIED,
+                MediaStore.Audio.Media.SIZE,
+                MediaStore.Audio.Media.RELATIVE_PATH
+            )
+        } else {
+            arrayOf(
+                MediaStore.Audio.Media._ID,
+                MediaStore.Audio.Media.DISPLAY_NAME,
+                MediaStore.Audio.Media.DATE_MODIFIED,
+                MediaStore.Audio.Media.SIZE
+            )
+        }
+        val selection = "${MediaStore.Audio.Media.DATE_MODIFIED} >= ? AND ${MediaStore.Audio.Media.SIZE} > 0"
+        val selectionArgs = arrayOf(minDateSec.toString())
+        val sortOrder = "${MediaStore.Audio.Media.DATE_MODIFIED} DESC"
+
+        return try {
+            contentResolver.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                projection, selection, selectionArgs, sortOrder
+            )?.use { cursor ->
+                val idIdx = cursor.getColumnIndex(MediaStore.Audio.Media._ID)
+                val nameIdx = cursor.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
+                val pathIdx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
+                } else -1
+                while (cursor.moveToNext()) {
+                    val id = if (idIdx >= 0) cursor.getLong(idIdx) else continue
+                    val name = if (nameIdx >= 0) cursor.getString(nameIdx) ?: "call_recording.m4a" else "call_recording.m4a"
+                    val relPath = if (pathIdx >= 0) cursor.getString(pathIdx)?.lowercase() ?: "" else ""
+                    val lowerName = name.lowercase()
+                    val isLikelyCallRec = relPath.contains("call") || relPath.contains("record") ||
+                        lowerName.contains("call") || lowerName.contains("rec") || lowerName.startsWith("call_")
+                    if (!isLikelyCallRec) continue
+
+                    val uri = Uri.withAppendedPath(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString())
+                    val uriKey = uri.toString()
+                    if (uploadedUris.contains(uriKey)) continue
+
+                    val tempFile = File(cacheDir, "rec_${targetCallId}_$name")
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        tempFile.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    if (tempFile.exists() && tempFile.length() > 0) {
+                        uploadedUris.add(uriKey)
+                        uploadRecordingFile(targetCallId, tempFile, attempt = 1)
+                        return@use true
+                    }
+                }
+                false
+            } ?: false
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun uploadRecordingFile(callReqId: Int, file: File, attempt: Int) {

@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   LayoutDashboard, Users, UserPlus, PhoneCall, CalendarClock,
   Flame, CheckCircle2, Settings, LogOut,
-  Menu, X, ShieldCheck, Smartphone, Contact
+  Menu, X, ShieldCheck, Smartphone, Contact, Bell
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { api } from '../services/api';
 import { FloatingDialler } from '../components/FloatingDialler';
 import { DiallerTarget } from '../types';
 
@@ -25,6 +26,32 @@ export const DashboardLayout: React.FC<Props> = ({
 }) => {
   const { user, logout } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [dueReminder, setDueReminder] = useState<any | null>(null);
+  const [dismissedIds, setDismissedIds] = useState<number[]>([]);
+
+  useEffect(() => {
+    if (!user) return;
+    const checkReminders = async () => {
+      try {
+        const res = await api.get('/api/followups', { params: { filter_type: 'today' } });
+        const now = new Date();
+        const due = (res.data || []).find((f: any) => {
+          if (f.is_completed || dismissedIds.includes(f.id)) return false;
+          if (!f.followup_time) return false;
+          const [hh, mm] = String(f.followup_time).split(':').map(Number);
+          const fuTime = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh || 0, mm || 0);
+          const diffMin = (fuTime.getTime() - now.getTime()) / 60000;
+          return diffMin <= 5 && diffMin >= -60;
+        });
+        setDueReminder(due || null);
+      } catch {
+        // ignore reminder poll error
+      }
+    };
+    checkReminders();
+    const timer = setInterval(checkReminders, 60000);
+    return () => clearInterval(timer);
+  }, [user, dismissedIds]);
 
   const adminNav = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, pill: '' },
@@ -154,6 +181,36 @@ export const DashboardLayout: React.FC<Props> = ({
         </header>
 
         <main className="flex-1 p-4 lg:p-6 overflow-x-auto pb-24">
+          {dueReminder && (
+            <div className="mb-4 bg-amber-50 border border-amber-300 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 shadow-sm">
+              <div className="flex items-center gap-2.5 text-xs text-amber-950">
+                <Bell className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>
+                  <strong>Follow-up Due:</strong> {dueReminder.customer_name} ({dueReminder.mobile_number}) at{' '}
+                  <strong>{String(dueReminder.followup_time).slice(0, 5)}</strong>
+                  {dueReminder.remarks ? ` — ${dueReminder.remarks}` : ''}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => onNavigate('followups')}
+                  className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold"
+                >
+                  Open Follow-ups
+                </button>
+                <button
+                  onClick={() => {
+                    setDismissedIds((prev) => [...prev, dueReminder.id]);
+                    setDueReminder(null);
+                  }}
+                  className="p-1 text-amber-700 hover:bg-amber-100 rounded"
+                  title="Dismiss"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
           {children}
         </main>
       </div>

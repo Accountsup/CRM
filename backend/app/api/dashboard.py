@@ -154,3 +154,51 @@ def admin_view_staff_dashboard(staff_id: int, db: Session = Depends(get_db), adm
     result = _build_staff_dashboard(db, staff.id)
     result["staff"] = {"id": staff.id, "full_name": staff.full_name, "username": staff.username}
     return result
+
+
+@router.get("/sidebar-counts")
+def sidebar_counts(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    is_admin = current_user.role.name == "ADMIN"
+    lead_q = db.query(Lead)
+    call_q = db.query(CallRequest)
+    if not is_admin:
+        lead_q = lead_q.filter(Lead.assigned_to_id == current_user.id)
+        call_q = call_q.filter(CallRequest.staff_id == current_user.id)
+
+    all_leads = lead_q.all()
+    opened_statuses = {"Account Opened", "Converted", "Success"}
+    mid_journey_statuses = {
+        "Contacted", "Interested", "Follow-up Required", "Call Back",
+        "Meeting Scheduled", "Onboarding", "No Response", "Busy", "Switched Off",
+    }
+
+    if is_admin:
+        my_leads_count = sum(
+            1 for l in all_leads
+            if l.lead_source not in ("Phone Sync", "Direct Dial") and l.lead_status not in opened_statuses
+        )
+    else:
+        my_leads_count = sum(
+            1 for l in all_leads
+            if l.lead_source not in ("Phone Sync", "Direct Dial") and l.lead_status in ("New", "Not Contacted")
+        )
+
+    contacts_count = sum(
+        1 for l in all_leads
+        if l.lead_source == "Phone Sync" and not l.customer_name.startswith("Unknown (")
+    )
+    unassigned_count = sum(1 for l in all_leads if l.assigned_to_id is None)
+    followups_count = sum(1 for l in all_leads if l.lead_status in mid_journey_statuses)
+    hot_count = sum(1 for l in all_leads if l.lead_status == "Hot Lead")
+    opened_count = sum(1 for l in all_leads if l.lead_status in opened_statuses)
+    calls_count = call_q.count()
+
+    return {
+        "leads": my_leads_count,
+        "contacts": contacts_count,
+        "calls": calls_count,
+        "unassigned": unassigned_count,
+        "followups": followups_count,
+        "hot": hot_count,
+        "account_opened": opened_count,
+    }

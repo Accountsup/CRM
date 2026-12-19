@@ -25,6 +25,8 @@ export interface Lead {
   product_interest?: string;
   lead_priority: string;
   lead_status: string;
+  client_code?: string | null;
+  account_sub_status?: string | null;
   assigned_to_id?: number | null;
   assigned_to_name?: string | null;
   last_contact_date?: string;

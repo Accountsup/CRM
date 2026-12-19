@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import {
   LayoutDashboard, Users, UserPlus, PhoneCall, CalendarClock,
   Flame, CheckCircle2, Settings, LogOut,
-  Menu, X, ShieldCheck, Smartphone, Contact, Bell
+  Menu, X, ShieldCheck, Smartphone, Contact, Bell, Award
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/api';
@@ -28,6 +28,22 @@ export const DashboardLayout: React.FC<Props> = ({
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [dueReminder, setDueReminder] = useState<any | null>(null);
   const [dismissedIds, setDismissedIds] = useState<number[]>([]);
+  const [counts, setCounts] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    if (!user) return;
+    const loadCounts = async () => {
+      try {
+        const res = await api.get('/api/dashboard/sidebar-counts');
+        setCounts(res.data || {});
+      } catch {
+        // ignore
+      }
+    };
+    loadCounts();
+    const timer = setInterval(loadCounts, 15000);
+    return () => clearInterval(timer);
+  }, [user, activePage]);
 
   useEffect(() => {
     if (!user) return;
@@ -54,24 +70,26 @@ export const DashboardLayout: React.FC<Props> = ({
   }, [user, dismissedIds]);
 
   const adminNav = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, pill: '' },
-    { id: 'leads', label: 'All Leads', icon: Users, pill: 'bg-sky-50 text-sky-700 border border-sky-200' },
-    { id: 'contacts', label: 'Contact List', icon: Contact, pill: '' },
-    { id: 'calls', label: 'Dialed Numbers', icon: PhoneCall, pill: '' },
-    { id: 'unassigned', label: 'Unassigned', icon: UserPlus, pill: 'bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-sm' },
-    { id: 'followups', label: 'Followups', icon: CalendarClock, pill: 'bg-gradient-to-r from-fuchsia-600 to-purple-600 text-white shadow-sm' },
-    { id: 'hot', label: 'Hot Followups', icon: Flame, pill: 'bg-gradient-to-r from-rose-600 to-red-600 text-white shadow-sm' },
-    { id: 'staff', label: 'Advisors & Devices', icon: ShieldCheck, pill: '' },
-    { id: 'settings', label: 'Settings & Backups', icon: Settings, pill: '' },
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, pill: '', countKey: '' },
+    { id: 'leads', label: 'All Leads', icon: Users, pill: 'bg-sky-50 text-sky-700 border border-sky-200', countKey: 'leads' },
+    { id: 'contacts', label: 'Contact List', icon: Contact, pill: '', countKey: 'contacts' },
+    { id: 'calls', label: 'Dialed Numbers', icon: PhoneCall, pill: '', countKey: 'calls' },
+    { id: 'unassigned', label: 'Unassigned', icon: UserPlus, pill: 'bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-sm', countKey: 'unassigned' },
+    { id: 'followups', label: 'Followups', icon: CalendarClock, pill: 'bg-gradient-to-r from-fuchsia-600 to-purple-600 text-white shadow-sm', countKey: 'followups' },
+    { id: 'hot', label: 'Hot Followups', icon: Flame, pill: 'bg-gradient-to-r from-rose-600 to-red-600 text-white shadow-sm', countKey: 'hot' },
+    { id: 'account_opened', label: 'Account Opened', icon: Award, pill: 'bg-gradient-to-r from-emerald-600 to-lime-600 text-white shadow-sm', countKey: 'account_opened' },
+    { id: 'staff', label: 'Advisors & Devices', icon: ShieldCheck, pill: '', countKey: '' },
+    { id: 'settings', label: 'Settings & Backups', icon: Settings, pill: '', countKey: '' },
   ];
 
   const staffNav = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, pill: '' },
-    { id: 'leads', label: 'My Leads', icon: Users, pill: 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-sm' },
-    { id: 'contacts', label: 'Contact List', icon: Contact, pill: '' },
-    { id: 'calls', label: 'Dialed Numbers', icon: PhoneCall, pill: '' },
-    { id: 'followups', label: 'Followups', icon: CalendarClock, pill: 'bg-gradient-to-r from-fuchsia-600 to-purple-600 text-white shadow-sm' },
-    { id: 'hot', label: 'Hot Followups', icon: Flame, pill: 'bg-gradient-to-r from-rose-600 to-red-600 text-white shadow-sm' },
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, pill: '', countKey: '' },
+    { id: 'leads', label: 'My Leads', icon: Users, pill: 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-sm', countKey: 'leads' },
+    { id: 'contacts', label: 'Contact List', icon: Contact, pill: '', countKey: 'contacts' },
+    { id: 'calls', label: 'Dialed Numbers', icon: PhoneCall, pill: '', countKey: 'calls' },
+    { id: 'followups', label: 'Followups', icon: CalendarClock, pill: 'bg-gradient-to-r from-fuchsia-600 to-purple-600 text-white shadow-sm', countKey: 'followups' },
+    { id: 'hot', label: 'Hot Followups', icon: Flame, pill: 'bg-gradient-to-r from-rose-600 to-red-600 text-white shadow-sm', countKey: 'hot' },
+    { id: 'account_opened', label: 'Account Opened', icon: Award, pill: 'bg-gradient-to-r from-emerald-600 to-lime-600 text-white shadow-sm', countKey: 'account_opened' },
   ];
 
   const navItems = user?.role === 'ADMIN' ? adminNav : staffNav;
@@ -121,8 +139,16 @@ export const DashboardLayout: React.FC<Props> = ({
                   <Icon className="w-4 h-4 shrink-0" />
                   <span>{item.label}</span>
                 </span>
-                {item.id === 'hot' && (
-                  <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-white/25 font-bold">HOT</span>
+                {item.countKey && (
+                  <span
+                    className={`text-[10px] min-w-[22px] text-center px-1.5 py-0.5 rounded-full font-bold ${
+                      hasColoredPill && !item.pill.includes('bg-sky-50')
+                        ? 'bg-white/25 text-white'
+                        : 'bg-slate-200/80 text-slate-800'
+                    }`}
+                  >
+                    {counts[item.countKey] ?? 0}
+                  </span>
                 )}
               </button>
             );

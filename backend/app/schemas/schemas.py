@@ -73,6 +73,8 @@ class LeadCreate(BaseModel):
     product_interest: Optional[str] = None
     lead_priority: str = "Medium"
     lead_status: str = "New"
+    client_code: Optional[str] = None
+    account_sub_status: Optional[str] = "Working"
     assigned_to_id: Optional[int] = None
     next_followup_date: Optional[date] = None
     next_followup_time: Optional[time] = None
@@ -92,6 +94,8 @@ class LeadUpdate(BaseModel):
     product_interest: Optional[str] = None
     lead_priority: Optional[str] = None
     lead_status: Optional[str] = None
+    client_code: Optional[str] = None
+    account_sub_status: Optional[str] = None
     next_followup_date: Optional[date] = None
     next_followup_time: Optional[time] = None
     remarks: Optional[str] = None
@@ -111,6 +115,8 @@ class LeadOut(BaseModel):
     product_interest: Optional[str] = None
     lead_priority: str
     lead_status: str
+    client_code: Optional[str] = None
+    account_sub_status: Optional[str] = None
     assigned_to_id: Optional[int] = None
     assigned_to_name: Optional[str] = None
     last_contact_date: Optional[datetime] = None

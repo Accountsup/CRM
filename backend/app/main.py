@@ -52,6 +52,18 @@ def _ensure_call_request_columns():
             for stmt in alters:
                 conn.execute(text(stmt))
 
+    if "leads" in inspector.get_table_names():
+        lead_cols = {col["name"] for col in inspector.get_columns("leads")}
+        lead_alters = []
+        if "client_code" not in lead_cols:
+            lead_alters.append("ALTER TABLE leads ADD COLUMN client_code VARCHAR(64)")
+        if "account_sub_status" not in lead_cols:
+            lead_alters.append("ALTER TABLE leads ADD COLUMN account_sub_status VARCHAR(32) DEFAULT 'Working'")
+        if lead_alters:
+            with engine.begin() as conn:
+                for stmt in lead_alters:
+                    conn.execute(text(stmt))
+
 
 @app.on_event("startup")
 def on_startup():

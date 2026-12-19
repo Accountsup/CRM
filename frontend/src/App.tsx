@@ -9,6 +9,7 @@ import { FollowUpsPage } from './pages/FollowUpsPage';
 import { CallHistoryPage } from './pages/CallHistoryPage';
 import { StaffManagementPage } from './pages/StaffManagementPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { AccountOpenedPage } from './pages/AccountOpenedPage';
 import { DiallerTarget } from './types';
 
 const MainApp: React.FC = () => {
@@ -45,6 +46,8 @@ const MainApp: React.FC = () => {
         return <FollowUpsPage onCallLead={setDiallerTarget} />;
       case 'calls':
         return <CallHistoryPage onCallLead={setDiallerTarget} />;
+      case 'account_opened':
+        return <AccountOpenedPage onCallLead={setDiallerTarget} />;
       case 'staff':
         return user.role === 'ADMIN' ? <StaffManagementPage /> : <StaffDashboard onNavigate={setActivePage} />;
       case 'settings':

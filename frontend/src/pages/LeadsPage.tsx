@@ -12,7 +12,7 @@ interface Props {
 }
 
 const SOURCES = ['Manual', 'WhatsApp', 'Website', 'Facebook', 'Instagram', 'Referral', 'Campaign', 'Other'];
-const STATUSES = ['New', 'Not Contacted', 'Contacted', 'Interested', 'Follow-up Required', 'Hot Lead', 'Not Interested', 'Converted', 'Onboarding', 'Success', 'Lost'];
+const STATUSES = ['New', 'Not Contacted', 'Contacted', 'Interested', 'Follow-up Required', 'Hot Lead', 'Not Interested', 'Account Opened', 'Converted', 'Onboarding', 'Success', 'Lost'];
 const PRIORITIES = ['Low', 'Medium', 'High', 'Urgent'];
 
 export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) => {
@@ -60,11 +60,20 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
     if (filterMode === 'unassigned') params.unassigned_only = true;
     const res = await api.get('/api/leads', { params });
     const rows: Lead[] = res.data;
-    setLeads(
-      filterMode === 'contacts'
-        ? rows.filter((l) => l.customer_name && !l.customer_name.startsWith('Unknown ('))
-        : rows
-    );
+    const openedSet = new Set(['Account Opened', 'Converted', 'Success']);
+    if (filterMode === 'contacts') {
+      setLeads(rows.filter((l) => l.lead_source === 'Phone Sync' && !l.customer_name.startsWith('Unknown (')));
+    } else if (filterMode === 'hot') {
+      setLeads(rows.filter((l) => l.lead_status === 'Hot Lead'));
+    } else if (filterMode === 'all') {
+      setLeads(
+        isAdmin
+          ? rows.filter((l) => l.lead_source !== 'Phone Sync' && l.lead_source !== 'Direct Dial' && !openedSet.has(l.lead_status))
+          : rows.filter((l) => l.lead_source !== 'Phone Sync' && l.lead_source !== 'Direct Dial' && (l.lead_status === 'New' || l.lead_status === 'Not Contacted'))
+      );
+    } else {
+      setLeads(rows);
+    }
   };
 
   useEffect(() => {

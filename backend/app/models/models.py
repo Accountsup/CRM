@@ -60,6 +60,8 @@ class Lead(Base):
     product_interest = Column(String(120), nullable=True)
     lead_priority = Column(String(20), default="Medium", nullable=False, index=True)
     lead_status = Column(String(50), default="New", nullable=False, index=True)
+    client_code = Column(String(64), nullable=True, index=True)
+    account_sub_status = Column(String(32), nullable=True, default="Working")
 
     assigned_to_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     last_contact_date = Column(DateTime(timezone=True), nullable=True)

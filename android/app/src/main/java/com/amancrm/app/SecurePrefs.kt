@@ -19,7 +19,7 @@ class SecurePrefs(context: Context) {
     )
 
     var serverUrl: String
-        get() = prefs.getString("server_url", "http://192.168.1.10:8000") ?: "http://192.168.1.10:8000"
+        get() = prefs.getString("server_url", "https://bones-latin-scanners-tuning.trycloudflare.com") ?: "https://bones-latin-scanners-tuning.trycloudflare.com"
         set(value) = prefs.edit().putString("server_url", value.trimEnd('/')).apply()
 
     var deviceToken: String?

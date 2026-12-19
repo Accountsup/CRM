@@ -1,7 +1,10 @@
 import uuid
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, HTTPException
+from pathlib import Path
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
+from app.config import BASE_DIR
 from app.database.session import get_db
 from app.models.models import CallRequest, CallLog, Lead, User
 from app.schemas.schemas import CallRequestCreate, CallOutcomeCreate
@@ -9,6 +12,8 @@ from app.security.auth import get_current_user
 from app.websocket.manager import manager
 
 router = APIRouter(prefix="/api/calls", tags=["Calling System"])
+RECORDINGS_DIR = BASE_DIR / "recordings"
+RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
 
 
 @router.post("/request")
@@ -49,6 +54,7 @@ async def request_call(payload: CallRequestCreate, db: Session = Depends(get_db)
     ws_payload = {
         "event": "CALL_REQUEST",
         "request_id": request_uid,
+        "call_request_id": call_req.id,
         "lead_id": lead.id,
         "customer_name": lead.customer_name,
         "phone_number": phone,
@@ -126,6 +132,54 @@ def call_history(limit: int = 50, db: Session = Depends(get_db), current_user: U
             "dialler_opened_at": c.dialler_opened_at,
             "outcome": c.call_log.outcome if c.call_log else None,
             "remarks": c.call_log.remarks if c.call_log else None,
+            "has_recording": bool(c.call_log and c.call_log.recording_filename),
         }
         for c in items
     ]
+
+
+@router.post("/{call_request_id}/recording")
+async def upload_recording(
+    call_request_id: int,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    call_req = db.query(CallRequest).filter(CallRequest.id == call_request_id).first()
+    if not call_req:
+        raise HTTPException(status_code=404, detail="Call request not found.")
+    if current_user.role.name != "ADMIN" and call_req.staff_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized.")
+
+    ext = Path(file.filename or "audio.m4a").suffix.lower() or ".m4a"
+    safe_name = f"call_{call_request_id}_{uuid.uuid4().hex[:8]}{ext}"
+    dest = RECORDINGS_DIR / safe_name
+    content = await file.read()
+    dest.write_bytes(content)
+
+    log = db.query(CallLog).filter(CallLog.call_request_id == call_req.id).first()
+    if not log:
+        log = CallLog(
+            call_request_id=call_req.id,
+            lead_id=call_req.lead_id,
+            staff_id=current_user.id,
+            outcome="Connected",
+        )
+        db.add(log)
+    log.recording_filename = safe_name
+    db.commit()
+    return {"message": "Recording uploaded.", "filename": safe_name}
+
+
+@router.get("/{call_request_id}/recording")
+def get_recording(call_request_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    call_req = db.query(CallRequest).filter(CallRequest.id == call_request_id).first()
+    if not call_req or not call_req.call_log or not call_req.call_log.recording_filename:
+        raise HTTPException(status_code=404, detail="Recording not found.")
+    if current_user.role.name != "ADMIN" and call_req.staff_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized.")
+
+    target = (RECORDINGS_DIR / call_req.call_log.recording_filename).resolve()
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="Recording file missing.")
+    return FileResponse(target, filename=target.name)

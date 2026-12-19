@@ -39,7 +39,7 @@ class CallService : Service() {
                 nm.notify(1, buildNotification("Status: $status"))
                 sendBroadcast(Intent(ACTION_STATUS).putExtra(EXTRA_STATUS, status))
             },
-            onCallRequest = { _, _, phoneNumber ->
+            onCallRequest = { _, _, _, phoneNumber ->
                 placeCall(phoneNumber)
             }
         )

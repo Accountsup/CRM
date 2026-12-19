@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Phone, PhoneOff, ChevronDown, ChevronUp, Delete, CheckCircle2, History } from 'lucide-react';
 import { api } from '../services/api';
+import { useAuth } from '../contexts/AuthContext';
 import { DiallerTarget, CallHistoryItem } from '../types';
 
 interface Props {
@@ -20,12 +21,14 @@ const OUTCOMES = [
 ];
 
 export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
+  const { user } = useAuth();
   const [minimized, setMinimized] = useState(false);
   const [phone, setPhone] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [leadId, setLeadId] = useState<number | null>(null);
   const [callRequestId, setCallRequestId] = useState<number | null>(null);
   const [statusText, setStatusText] = useState<string>('Ready');
+  const [deviceOnline, setDeviceOnline] = useState<boolean>(false);
   const [outcome, setOutcome] = useState('Connected');
   const [remarks, setRemarks] = useState('');
   const [nextFollowup, setNextFollowup] = useState('');
@@ -33,16 +36,36 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
   const [recentCalls, setRecentCalls] = useState<CallHistoryItem[]>([]);
   const [loading, setLoading] = useState(false);
 
+  const checkDeviceStatus = useCallback(async () => {
+    if (!user) return;
+    try {
+      const res = await api.get('/api/devices');
+      const online = Array.isArray(res.data)
+        ? res.data.some((d: any) => d.user_id === user.id && d.is_active && d.is_online)
+        : false;
+      setDeviceOnline(online);
+    } catch {
+      setDeviceOnline(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    checkDeviceStatus();
+    const timer = setInterval(checkDeviceStatus, 10000);
+    return () => clearInterval(timer);
+  }, [checkDeviceStatus]);
+
   useEffect(() => {
     if (target) {
       setPhone(target.phoneNumber);
       setCustomerName(target.customerName);
       setLeadId(target.leadId);
       setMinimized(false);
-      setStatusText('Ready to dial');
+      checkDeviceStatus();
+      setStatusText(deviceOnline ? 'Ready to dial' : 'No Android phone connected');
       setCallRequestId(null);
     }
-  }, [target]);
+  }, [target, checkDeviceStatus, deviceOnline]);
 
   const loadHistory = async () => {
     try {
@@ -58,6 +81,10 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
   }, [showHistory]);
 
   const handleCall = async () => {
+    if (!deviceOnline) {
+      setStatusText('No Android phone connected for your account');
+      return;
+    }
     if (!leadId || !phone.trim()) {
       setStatusText('Select a lead first to place a call');
       return;
@@ -119,8 +146,15 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
       {/* Header */}
       <div className="bg-navy-900 text-white px-4 py-2.5 flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <Phone className="w-4 h-4 text-emerald-400" />
+          <Phone className={`w-4 h-4 ${deviceOnline ? 'text-emerald-400' : 'text-rose-400'}`} />
           <span className="text-sm font-semibold">AMAN Dialler</span>
+          <span
+            className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${
+              deviceOnline ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
+            }`}
+          >
+            {deviceOnline ? 'Phone Online' : 'No Phone'}
+          </span>
         </div>
         <div className="flex items-center gap-1.5">
           <button
@@ -200,11 +234,11 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
           <div className="flex gap-2">
             <button
               onClick={handleCall}
-              disabled={loading || !leadId}
+              disabled={loading || !leadId || !deviceOnline}
               className="flex-1 flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-semibold py-2 rounded-lg transition"
             >
               <Phone className="w-4 h-4" />
-              Dial on Phone
+              {deviceOnline ? 'Dial on Phone' : 'No Android Connected'}
             </button>
             <button
               onClick={() => {

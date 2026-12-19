@@ -11,6 +11,10 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
+import android.webkit.CookieManager
+import android.webkit.WebStorage
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
@@ -38,6 +42,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvRecentCalls: TextView
     private lateinit var btnReconnect: Button
     private lateinit var btnLogout: Button
+    private lateinit var btnOpenWebCrm: Button
+    private lateinit var webViewCrm: WebView
 
     private val recentCallLog = mutableListOf<String>()
 
@@ -65,13 +71,25 @@ class MainActivity : AppCompatActivity() {
         tvRecentCalls = findViewById(R.id.tvRecentCalls)
         btnReconnect = findViewById(R.id.btnReconnect)
         btnLogout = findViewById(R.id.btnLogout)
+        btnOpenWebCrm = findViewById(R.id.btnOpenWebCrm)
+        webViewCrm = findViewById(R.id.webViewCrm)
+
+        webViewCrm.settings.javaScriptEnabled = true
+        webViewCrm.settings.domStorageEnabled = true
+        webViewCrm.settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+        webViewCrm.webViewClient = WebViewClient()
+        webViewCrm.webChromeClient = android.webkit.WebChromeClient()
+
+        btnOpenWebCrm.setOnClickListener {
+            openWebCrm()
+        }
 
         etServerUrl.setText(prefs.serverUrl)
 
         wsManager = WebSocketManager(
             prefs = prefs,
             onStatusChange = { status -> tvStatus.text = "Status: $status" },
-            onCallRequest = { _, customerName, phoneNumber ->
+            onCallRequest = { _, _, customerName, phoneNumber ->
                 recentCallLog.add(0, "$customerName — $phoneNumber")
                 tvRecentCalls.text = recentCallLog.take(10).joinToString("\n")
                 openSystemDialler(phoneNumber)
@@ -85,6 +103,7 @@ class MainActivity : AppCompatActivity() {
         btnLogout.setOnClickListener {
             stopService(Intent(this, CallService::class.java))
             prefs.clearPairing()
+            clearWebViewSession()
             updateUiState()
         }
 
@@ -134,6 +153,25 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun openWebCrm() {
+        val webUrl = if (prefs.serverUrl.startsWith("https://")) {
+            "https://accountsup.com/CRM/"
+        } else {
+            prefs.serverUrl.replace(":8000", ":5173")
+        }
+        findViewById<ScrollView>(R.id.scrollMain).visibility = View.GONE
+        webViewCrm.visibility = View.VISIBLE
+        webViewCrm.loadUrl(webUrl)
+    }
+
+    private fun clearWebViewSession() {
+        WebStorage.getInstance().deleteAllData()
+        CookieManager.getInstance().removeAllCookies(null)
+        CookieManager.getInstance().flush()
+        webViewCrm.clearCache(true)
+        webViewCrm.loadUrl("about:blank")
+    }
+
     private fun updateUiState() {
         if (prefs.deviceToken != null) {
             layoutLogin.visibility = View.GONE
@@ -141,7 +179,10 @@ class MainActivity : AppCompatActivity() {
             tvStaffInfo.text = "${prefs.staffName ?: "Staff"} (@${prefs.username ?: ""})"
             tvStatus.text = "Status: ${CallService.currentStatus}"
             startCallService()
+            openWebCrm()
         } else {
+            webViewCrm.visibility = View.GONE
+            findViewById<ScrollView>(R.id.scrollMain).visibility = View.VISIBLE
             layoutLogin.visibility = View.VISIBLE
             layoutHome.visibility = View.GONE
         }
@@ -241,6 +282,8 @@ class MainActivity : AppCompatActivity() {
                 prefs.username = json.getString("username")
 
                 runOnUiThread {
+                    stopService(Intent(this@MainActivity, CallService::class.java))
+                    clearWebViewSession()
                     Toast.makeText(this@MainActivity, "Device Paired!", Toast.LENGTH_SHORT).show()
                     updateUiState()
                 }

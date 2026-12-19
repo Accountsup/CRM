@@ -5,8 +5,12 @@ import { CallHistoryItem } from '../types';
 export const CallHistoryPage: React.FC = () => {
   const [calls, setCalls] = useState<CallHistoryItem[]>([]);
 
-  useEffect(() => {
+  const load = () => {
     api.get('/api/calls/history?limit=100').then((res) => setCalls(res.data));
+  };
+
+  useEffect(() => {
+    load();
   }, []);
 
   return (

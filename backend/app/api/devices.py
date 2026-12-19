@@ -17,6 +17,8 @@ def pair_device(payload: DevicePairRequest, request: Request, db: Session = Depe
     token = secrets.token_urlsafe(48)
 
     if existing:
+        if existing.user_id != current_user.id:
+            manager.disconnect(existing.user_id, existing.id)
         existing.user_id = current_user.id
         existing.device_name = payload.device_name
         existing.device_model = payload.device_model

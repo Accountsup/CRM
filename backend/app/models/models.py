@@ -187,6 +187,7 @@ class CallLog(Base):
     outcome = Column(String(50), nullable=False)
     remarks = Column(Text, nullable=True)
     next_followup_date = Column(Date, nullable=True)
+    recording_filename = Column(String(255), nullable=True)
     logged_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     call_request = relationship("CallRequest", back_populates="call_log")

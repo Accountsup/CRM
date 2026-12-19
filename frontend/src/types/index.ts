@@ -62,6 +62,7 @@ export interface CallHistoryItem {
   dialler_opened_at?: string;
   outcome?: string;
   remarks?: string;
+  has_recording?: boolean;
 }
 
 export interface DiallerTarget {

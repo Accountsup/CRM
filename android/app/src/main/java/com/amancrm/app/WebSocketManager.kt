@@ -9,7 +9,7 @@ import java.util.concurrent.TimeUnit
 class WebSocketManager(
     private val prefs: SecurePrefs,
     private val onStatusChange: (String) -> Unit,
-    private val onCallRequest: (requestId: String, customerName: String, phoneNumber: String) -> Unit
+    private val onCallRequest: (requestId: String, callRequestId: Int, customerName: String, phoneNumber: String) -> Unit
 ) {
     private val client = OkHttpClient.Builder()
         .pingInterval(20, TimeUnit.SECONDS)
@@ -41,6 +41,7 @@ class WebSocketManager(
                     val event = json.optString("event")
                     if (event == "CALL_REQUEST") {
                         val reqId = json.optString("request_id")
+                        val callReqId = json.optInt("call_request_id", -1)
                         val name = json.optString("customer_name")
                         val phone = json.optString("phone_number")
 
@@ -53,7 +54,7 @@ class WebSocketManager(
                             }.toString())
 
                             mainHandler.post {
-                                onCallRequest(reqId, name, phone)
+                                onCallRequest(reqId, callReqId, name, phone)
                                 ws.send(JSONObject().apply {
                                     put("event", "DIALLER_OPENED")
                                     put("request_id", reqId)

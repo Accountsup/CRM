@@ -5,7 +5,11 @@ export function getApiBaseUrl(): string {
   const saved = localStorage.getItem('aman_crm_api_url');
   if (saved) return saved;
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
-  return `http://${window.location.hostname}:8000`;
+  const host = window.location.hostname;
+  if (host === 'localhost' || host === '127.0.0.1' || host.startsWith('192.168.') || host.startsWith('10.')) {
+    return `http://${host}:8000`;
+  }
+  return 'https://aman-crm-backend-production.up.railway.app';
 }
 
 export const api = axios.create({

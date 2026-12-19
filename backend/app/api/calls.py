@@ -18,15 +18,34 @@ RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
 
 @router.post("/request")
 async def request_call(payload: CallRequestCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    lead = db.query(Lead).filter(Lead.id == payload.lead_id).first()
-    if not lead:
-        raise HTTPException(status_code=404, detail="Lead not found.")
-    if current_user.role.name != "ADMIN" and lead.assigned_to_id != current_user.id:
-        raise HTTPException(status_code=403, detail="You can only call leads assigned to you.")
-
     phone = payload.phone_number.strip()
     if len(phone) < 7:
         raise HTTPException(status_code=400, detail="Invalid phone number.")
+
+    if payload.lead_id is not None:
+        lead = db.query(Lead).filter(Lead.id == payload.lead_id).first()
+        if not lead:
+            raise HTTPException(status_code=404, detail="Lead not found.")
+        if current_user.role.name != "ADMIN" and lead.assigned_to_id != current_user.id:
+            raise HTTPException(status_code=403, detail="You can only call leads assigned to you.")
+    else:
+        lead = db.query(Lead).filter(Lead.mobile_number == phone).first()
+        if lead:
+            if current_user.role.name != "ADMIN" and lead.assigned_to_id != current_user.id:
+                raise HTTPException(status_code=403, detail="This number belongs to a lead assigned to another staff member.")
+        else:
+            lead = Lead(
+                customer_name=f"Unknown ({phone})",
+                mobile_number=phone,
+                lead_source="Direct Dial",
+                lead_status="New",
+                assigned_to_id=current_user.id,
+                created_by_id=current_user.id,
+                updated_by_id=current_user.id,
+            )
+            db.add(lead)
+            db.commit()
+            db.refresh(lead)
 
     request_uid = str(uuid.uuid4())
     is_online = manager.is_user_online(current_user.id)

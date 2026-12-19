@@ -19,8 +19,8 @@ class SecurePrefs(context: Context) {
     )
 
     var serverUrl: String
-        get() = prefs.getString("server_url", "https://aman-crm-backend-production.up.railway.app") ?: "https://aman-crm-backend-production.up.railway.app"
-        set(value) = prefs.edit().putString("server_url", value.trimEnd('/')).apply()
+        get() = (prefs.getString("server_url", "https://aman-crm-backend-production.up.railway.app") ?: "https://aman-crm-backend-production.up.railway.app").trim().trimEnd('/')
+        set(value) = prefs.edit().putString("server_url", value.trim().trimEnd('/')).apply()
 
     var deviceToken: String?
         get() = prefs.getString("device_token", null)

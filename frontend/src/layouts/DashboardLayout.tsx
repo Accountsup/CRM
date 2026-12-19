@@ -27,48 +27,52 @@ export const DashboardLayout: React.FC<Props> = ({
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const adminNav = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'leads', label: 'All Leads', icon: Users },
-    { id: 'unassigned', label: 'Unassigned Leads', icon: UserPlus },
-    { id: 'hot', label: 'Hot Follow-ups', icon: Flame },
-    { id: 'followups', label: 'Follow-ups', icon: CalendarClock },
-    { id: 'calls', label: 'Calling & Pitch', icon: PhoneCall },
-    { id: 'staff', label: 'Staff & Devices', icon: ShieldCheck },
-    { id: 'settings', label: 'Settings & Backups', icon: Settings },
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, pill: '' },
+    { id: 'leads', label: 'All Leads', icon: Users, pill: 'bg-sky-50 text-sky-700 border border-sky-200' },
+    { id: 'unassigned', label: 'Unassigned', icon: UserPlus, pill: 'bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-sm' },
+    { id: 'followups', label: 'Followups', icon: CalendarClock, pill: 'bg-gradient-to-r from-fuchsia-600 to-purple-600 text-white shadow-sm' },
+    { id: 'hot', label: 'Hot Followups', icon: Flame, pill: 'bg-gradient-to-r from-rose-600 to-red-600 text-white shadow-sm' },
+    { id: 'calls', label: 'Calling & Pitch', icon: PhoneCall, pill: '' },
+    { id: 'staff', label: 'Staff & Devices', icon: ShieldCheck, pill: '' },
+    { id: 'settings', label: 'Settings & Backups', icon: Settings, pill: '' },
   ];
 
   const staffNav = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'leads', label: 'My Leads', icon: Users },
-    { id: 'hot', label: 'Hot Leads', icon: Flame },
-    { id: 'followups', label: 'My Follow-ups', icon: CalendarClock },
-    { id: 'calls', label: 'Calling History', icon: PhoneCall },
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, pill: '' },
+    { id: 'leads', label: 'My Leads', icon: Users, pill: 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-sm' },
+    { id: 'followups', label: 'Followups', icon: CalendarClock, pill: 'bg-gradient-to-r from-fuchsia-600 to-purple-600 text-white shadow-sm' },
+    { id: 'hot', label: 'Hot Followups', icon: Flame, pill: 'bg-gradient-to-r from-rose-600 to-red-600 text-white shadow-sm' },
+    { id: 'calls', label: 'Calling History', icon: PhoneCall, pill: '' },
   ];
 
   const navItems = user?.role === 'ADMIN' ? adminNav : staffNav;
 
   return (
-    <div className="min-h-screen flex bg-slate-50">
-      {/* Sidebar */}
+    <div className="min-h-screen flex bg-slate-100">
+      {/* White Branded Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 w-60 bg-navy-900 text-white flex flex-col transition-transform duration-200 lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 w-60 bg-white border-r border-slate-200 text-slate-800 flex flex-col transition-transform duration-200 lg:static lg:translate-x-0 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="px-5 py-4 border-b border-navy-700 flex items-center justify-between">
-          <div>
-            <div className="text-lg font-bold tracking-wide text-white">AMAN CRM</div>
-            <div className="text-[11px] text-slate-400">Financial Services</div>
+        <div className="px-4 py-3.5 border-b border-slate-200 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <img
+              src="./motilal-oswal-logo.png"
+              alt="Motilal Oswal"
+              className="h-9 object-contain"
+            />
           </div>
-          <button onClick={() => setSidebarOpen(false)} className="lg:hidden text-slate-300">
+          <button onClick={() => setSidebarOpen(false)} className="lg:hidden text-slate-500">
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+        <nav className="flex-1 px-3 py-4 space-y-2 overflow-y-auto">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activePage === item.id;
+            const hasColoredPill = Boolean(item.pill);
             return (
               <button
                 key={item.id}
@@ -76,37 +80,37 @@ export const DashboardLayout: React.FC<Props> = ({
                   onNavigate(item.id);
                   setSidebarOpen(false);
                 }}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition ${
-                  active
-                    ? 'bg-navy-700 text-white shadow-sm'
-                    : 'text-slate-300 hover:bg-navy-800 hover:text-white'
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition ${
+                  hasColoredPill
+                    ? `${item.pill} ${active ? 'ring-2 ring-offset-1 ring-indigo-900' : 'opacity-95 hover:opacity-100'}`
+                    : active
+                    ? 'bg-indigo-50 text-indigo-900 border border-indigo-200'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span>{item.label}</span>
+                <span className="flex items-center gap-2.5">
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{item.label}</span>
+                </span>
+                {item.id === 'hot' && (
+                  <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-white/25 font-bold">HOT</span>
+                )}
               </button>
             );
           })}
         </nav>
 
-        <div className="p-4 border-t border-navy-700">
-          <div className="text-xs font-semibold text-white truncate">{user?.full_name}</div>
-          <div className="text-[11px] text-slate-400 mb-3">
+        <div className="p-3.5 border-t border-slate-200 bg-slate-50">
+          <div className="text-xs font-bold text-slate-800 truncate">{user?.full_name}</div>
+          <div className="text-[11px] text-slate-500">
             {user?.role} • @{user?.username}
           </div>
-          <button
-            onClick={logout}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-navy-800 hover:bg-rose-700 text-xs font-semibold text-slate-200 transition"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            Sign Out
-          </button>
         </div>
       </aside>
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="bg-white border-b border-slate-200 px-4 lg:px-6 py-3 flex items-center justify-between">
+        <header className="bg-white border-b border-slate-200 px-4 lg:px-6 py-2.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setSidebarOpen(true)}
@@ -114,13 +118,24 @@ export const DashboardLayout: React.FC<Props> = ({
             >
               <Menu className="w-5 h-5 text-slate-700" />
             </button>
-            <h1 className="text-base font-semibold text-slate-800 capitalize">
-              {navItems.find((n) => n.id === activePage)?.label || 'AMAN CRM'}
-            </h1>
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-teal-300 bg-teal-50/70 text-teal-900 text-xs font-bold">
+              <CheckCircle2 className="w-3.5 h-3.5 text-teal-600" />
+              <span>{navItems.find((n) => n.id === activePage)?.label || 'Motilal Oswal CRM'}</span>
+            </div>
           </div>
-          <div className="flex items-center gap-2 text-xs text-slate-500">
-            <Smartphone className="w-4 h-4 text-navy-700" />
-            <span>LAN Mode</span>
+
+          <div className="flex items-center gap-2.5">
+            <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200 bg-slate-50 text-xs font-medium text-slate-700">
+              <Smartphone className="w-3.5 h-3.5 text-indigo-700" />
+              <span>Motilal Oswal</span>
+            </div>
+            <button
+              onClick={logout}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-rose-600 hover:bg-rose-700 text-xs font-semibold text-white shadow-sm transition"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Logout
+            </button>
           </div>
         </header>
 

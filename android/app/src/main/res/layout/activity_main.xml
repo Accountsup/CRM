@@ -45,26 +45,10 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
-            <Button
-                android:id="@+id/btnOpenWebCrm"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Open Staff CRM Dashboard"
-                android:layout_marginBottom="12dp"
-                android:backgroundTint="#059669"
-                android:textColor="#FFFFFF" />
-
-            <WebView
-                android:id="@+id/webViewCrm"
-                android:layout_width="match_parent"
-                android:layout_height="480dp"
-                android:visibility="gone"
-                android:layout_marginBottom="12dp" />
-
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Laptop Server Address"
+                android:text="Server Address"
                 android:textStyle="bold"
                 android:textSize="12sp" />
 

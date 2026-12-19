@@ -153,7 +153,7 @@ class FollowUpUpdate(BaseModel):
 
 # --- Calls ---
 class CallRequestCreate(BaseModel):
-    lead_id: int
+    lead_id: Optional[int] = None
     phone_number: str = Field(..., min_length=7, max_length=20)
 
 

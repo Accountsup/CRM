@@ -85,16 +85,17 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
       setStatusText('No Android phone connected for your account');
       return;
     }
-    if (!leadId || !phone.trim()) {
-      setStatusText('Select a lead first to place a call');
+    const cleanedPhone = phone.trim();
+    if (cleanedPhone.length < 7) {
+      setStatusText('Enter a valid mobile number (min 7 digits)');
       return;
     }
     setLoading(true);
     setStatusText('Sending to Android...');
     try {
       const res = await api.post('/api/calls/request', {
-        lead_id: leadId,
-        phone_number: phone.trim(),
+        lead_id: leadId || null,
+        phone_number: cleanedPhone,
       });
       setCallRequestId(res.data.id);
       setStatusText(res.data.status + (res.data.message ? ` — ${res.data.message}` : ''));
@@ -126,15 +127,28 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
     }
   };
 
-  const keypad = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'];
+  const keypad = [
+    { digit: '1', sub: '' },
+    { digit: '2', sub: 'ABC' },
+    { digit: '3', sub: 'DEF' },
+    { digit: '4', sub: 'GHI' },
+    { digit: '5', sub: 'JKL' },
+    { digit: '6', sub: 'MNO' },
+    { digit: '7', sub: 'PQRS' },
+    { digit: '8', sub: 'TUV' },
+    { digit: '9', sub: 'WXYZ' },
+    { digit: '*', sub: '' },
+    { digit: '0', sub: '+' },
+    { digit: '#', sub: '' },
+  ];
 
   if (minimized) {
     return (
       <button
         onClick={() => setMinimized(false)}
-        className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-full bg-navy-900 px-5 py-3 text-white shadow-xl hover:bg-navy-800 border border-navy-600"
+        className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-full bg-zinc-800 px-5 py-3 text-white shadow-xl hover:bg-zinc-700 border border-zinc-600"
       >
-        <Phone className="w-4 h-4 text-emerald-400" />
+        <Phone className={`w-4 h-4 ${deviceOnline ? 'text-emerald-400' : 'text-rose-400'}`} />
         <span className="text-sm font-semibold">Dialler</span>
         <ChevronUp className="w-4 h-4" />
       </button>
@@ -142,32 +156,32 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
   }
 
   return (
-    <div className="fixed bottom-5 right-5 z-50 w-80 rounded-xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+    <div className="fixed bottom-5 right-5 z-50 w-72 rounded-2xl bg-zinc-700/95 backdrop-blur-md text-white shadow-2xl border border-zinc-500/40 overflow-hidden">
       {/* Header */}
-      <div className="bg-navy-900 text-white px-4 py-2.5 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Phone className={`w-4 h-4 ${deviceOnline ? 'text-emerald-400' : 'text-rose-400'}`} />
-          <span className="text-sm font-semibold">AMAN Dialler</span>
+      <div className="bg-zinc-800/90 text-white px-3.5 py-2.5 flex items-center justify-between border-b border-zinc-600/50">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${deviceOnline ? 'bg-emerald-400' : 'bg-rose-400'}`} />
+          <span className="text-xs font-semibold truncate">{user?.full_name || 'Motilal Oswal'}</span>
           <span
-            className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${
+            className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium shrink-0 ${
               deviceOnline ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
             }`}
           >
-            {deviceOnline ? 'Phone Online' : 'No Phone'}
+            {deviceOnline ? 'Online' : 'No Phone'}
           </span>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1 shrink-0">
           <button
             onClick={() => setShowHistory(!showHistory)}
             title="Recent Calls"
-            className="p-1 rounded hover:bg-navy-700"
+            className="p-1 rounded hover:bg-zinc-700 text-zinc-300"
           >
             <History className="w-4 h-4" />
           </button>
           <button
             onClick={() => setMinimized(true)}
             title="Minimize"
-            className="p-1 rounded hover:bg-navy-700"
+            className="p-1 rounded hover:bg-zinc-700 text-zinc-300"
           >
             <ChevronDown className="w-4 h-4" />
           </button>
@@ -175,95 +189,96 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
       </div>
 
       {showHistory ? (
-        <div className="p-3 max-h-96 overflow-y-auto space-y-2">
-          <div className="text-xs font-semibold text-slate-500 uppercase">Recent Calls</div>
+        <div className="p-3 max-h-96 overflow-y-auto space-y-2 bg-zinc-800/80">
+          <div className="text-xs font-semibold text-zinc-400 uppercase">Recent Calls</div>
           {recentCalls.length === 0 ? (
-            <div className="text-xs text-slate-400 py-4 text-center">No recent calls</div>
+            <div className="text-xs text-zinc-400 py-4 text-center">No recent calls</div>
           ) : (
             recentCalls.map((c) => (
-              <div key={c.id} className="p-2 rounded border border-slate-100 bg-slate-50 text-xs">
-                <div className="font-semibold text-slate-800">{c.customer_name}</div>
-                <div className="text-slate-500">{c.phone_number} • {c.status}</div>
-                {c.outcome && <div className="text-emerald-700 font-medium mt-0.5">{c.outcome}</div>}
+              <div key={c.id} className="p-2 rounded border border-zinc-600 bg-zinc-700/70 text-xs">
+                <div className="font-semibold text-white">{c.customer_name}</div>
+                <div className="text-zinc-300">{c.phone_number} • {c.status}</div>
+                {c.outcome && <div className="text-emerald-300 font-medium mt-0.5">{c.outcome}</div>}
               </div>
             ))
           )}
         </div>
       ) : (
-        <div className="p-3 space-y-3">
-          {/* Selected Lead */}
-          <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5">
-            <div className="text-xs text-slate-500">Customer</div>
-            <div className="text-sm font-semibold text-slate-900 truncate">
-              {customerName || 'No lead selected'}
-            </div>
-            <div className="flex items-center gap-1 mt-1">
+        <div className="p-3.5 space-y-3">
+          {/* Contact Number Input */}
+          <div className="border-b border-zinc-500/60 pb-2">
+            {customerName && (
+              <div className="text-[11px] text-emerald-300 font-medium truncate mb-0.5">{customerName}</div>
+            )}
+            <div className="flex items-center gap-1">
               <input
                 type="text"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                placeholder="Enter mobile number"
-                className="w-full text-sm font-mono bg-white border border-slate-200 rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-navy-700"
+                placeholder="Contact number"
+                className="w-full text-base font-mono bg-transparent text-white placeholder-zinc-400 focus:outline-none"
               />
               {phone && (
                 <button
                   onClick={() => setPhone(phone.slice(0, -1))}
-                  className="p-1.5 text-slate-500 hover:text-slate-800"
+                  className="p-1 text-zinc-300 hover:text-white"
+                  title="Backspace"
                 >
                   <Delete className="w-4 h-4" />
                 </button>
               )}
             </div>
-            <div className="mt-1.5 text-[11px] font-medium text-navy-700">{statusText}</div>
+            <div className="mt-1 text-[10px] text-zinc-300">{statusText}</div>
           </div>
 
           {/* Numeric Keypad */}
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="grid grid-cols-3 gap-y-2.5 gap-x-2 text-center py-1">
             {keypad.map((k) => (
               <button
-                key={k}
-                onClick={() => setPhone((p) => p + k)}
-                className="py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-sm font-semibold text-slate-800 transition"
+                key={k.digit}
+                onClick={() => setPhone((p) => p + k.digit)}
+                className="py-1.5 rounded-lg hover:bg-zinc-600/70 active:bg-zinc-500/70 transition flex flex-col items-center justify-center"
               >
-                {k}
+                <span className="text-lg font-medium leading-tight text-white">{k.digit}</span>
+                <span className="text-[9px] tracking-widest text-zinc-300 h-3">{k.sub}</span>
               </button>
             ))}
           </div>
 
           {/* Call / Clear Controls */}
-          <div className="flex gap-2">
-            <button
-              onClick={handleCall}
-              disabled={loading || !leadId || !deviceOnline}
-              className="flex-1 flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-semibold py-2 rounded-lg transition"
-            >
-              <Phone className="w-4 h-4" />
-              {deviceOnline ? 'Dial on Phone' : 'No Android Connected'}
-            </button>
+          <div className="flex items-center justify-center gap-4 pt-1">
             <button
               onClick={() => {
                 setPhone('');
                 setCustomerName('');
                 setLeadId(null);
                 setCallRequestId(null);
-                setStatusText('Ready');
+                setStatusText(deviceOnline ? 'Ready' : 'No Android phone connected');
                 onClearTarget();
               }}
-              className="px-3 py-2 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100"
+              className="p-2.5 rounded-full bg-zinc-600/80 text-zinc-200 hover:bg-rose-600 hover:text-white transition"
               title="Clear"
             >
               <PhoneOff className="w-4 h-4" />
+            </button>
+            <button
+              onClick={handleCall}
+              disabled={loading || phone.trim().length < 7 || !deviceOnline}
+              title={deviceOnline ? 'Dial on Phone' : 'No Android Connected'}
+              className="w-12 h-12 rounded-full flex items-center justify-center bg-emerald-500 hover:bg-emerald-400 disabled:bg-emerald-800/60 disabled:opacity-50 text-white shadow-lg transition"
+            >
+              <Phone className="w-5 h-5" />
             </button>
           </div>
 
           {/* Manual Outcome Logging */}
           {callRequestId && (
-            <div className="border-t border-slate-200 pt-2.5 space-y-2">
-              <div className="text-xs font-semibold text-slate-700">Log Call Outcome</div>
+            <div className="border-t border-zinc-600 pt-2.5 space-y-2">
+              <div className="text-xs font-semibold text-zinc-200">Log Call Outcome</div>
               <select
                 value={outcome}
                 onChange={(e) => setOutcome(e.target.value)}
-                className="w-full text-xs border border-slate-200 rounded px-2 py-1.5"
+                className="w-full text-xs bg-zinc-800 text-white border border-zinc-600 rounded px-2 py-1.5"
               >
                 {OUTCOMES.map((o) => (
                   <option key={o} value={o}>{o}</option>
@@ -274,18 +289,18 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
                 value={remarks}
                 onChange={(e) => setRemarks(e.target.value)}
                 placeholder="Call remarks..."
-                className="w-full text-xs border border-slate-200 rounded px-2 py-1.5"
+                className="w-full text-xs bg-zinc-800 text-white border border-zinc-600 rounded px-2 py-1.5"
               />
               <input
                 type="date"
                 value={nextFollowup}
                 onChange={(e) => setNextFollowup(e.target.value)}
-                className="w-full text-xs border border-slate-200 rounded px-2 py-1.5"
+                className="w-full text-xs bg-zinc-800 text-white border border-zinc-600 rounded px-2 py-1.5"
               />
               <button
                 onClick={handleSaveOutcome}
                 disabled={loading}
-                className="w-full flex items-center justify-center gap-1.5 bg-navy-900 hover:bg-navy-800 text-white text-xs font-semibold py-2 rounded-lg"
+                className="w-full flex items-center justify-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold py-2 rounded-lg"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 Save Call Outcome

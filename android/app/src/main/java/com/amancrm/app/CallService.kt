@@ -47,6 +47,10 @@ class CallService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (prefs.deviceToken != null && (currentStatus == "Disconnected" || intent?.action == "RECONNECT")) {
+            wsManager.disconnect()
+            wsManager.connect()
+        }
         return START_STICKY
     }
 

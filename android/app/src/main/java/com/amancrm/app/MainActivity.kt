@@ -42,7 +42,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvRecentCalls: TextView
     private lateinit var btnReconnect: Button
     private lateinit var btnLogout: Button
-    private lateinit var btnOpenWebCrm: Button
     private lateinit var webViewCrm: WebView
 
     private val recentCallLog = mutableListOf<String>()
@@ -71,7 +70,6 @@ class MainActivity : AppCompatActivity() {
         tvRecentCalls = findViewById(R.id.tvRecentCalls)
         btnReconnect = findViewById(R.id.btnReconnect)
         btnLogout = findViewById(R.id.btnLogout)
-        btnOpenWebCrm = findViewById(R.id.btnOpenWebCrm)
         webViewCrm = findViewById(R.id.webViewCrm)
 
         webViewCrm.settings.javaScriptEnabled = true
@@ -79,10 +77,6 @@ class MainActivity : AppCompatActivity() {
         webViewCrm.settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
         webViewCrm.webViewClient = WebViewClient()
         webViewCrm.webChromeClient = android.webkit.WebChromeClient()
-
-        btnOpenWebCrm.setOnClickListener {
-            openWebCrm()
-        }
 
         etServerUrl.setText(prefs.serverUrl)
 
@@ -98,7 +92,7 @@ class MainActivity : AppCompatActivity() {
 
         btnLoginPair.setOnClickListener { loginAndPair() }
         btnReconnect.setOnClickListener {
-            startCallService()
+            startCallService(reconnect = true)
         }
         btnLogout.setOnClickListener {
             stopService(Intent(this, CallService::class.java))
@@ -144,8 +138,10 @@ class MainActivity : AppCompatActivity() {
         try { unregisterReceiver(statusReceiver) } catch (_: Exception) {}
     }
 
-    private fun startCallService() {
-        val serviceIntent = Intent(this, CallService::class.java)
+    private fun startCallService(reconnect: Boolean = false) {
+        val serviceIntent = Intent(this, CallService::class.java).apply {
+            if (reconnect) action = "RECONNECT"
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(serviceIntent)
         } else {
@@ -178,7 +174,7 @@ class MainActivity : AppCompatActivity() {
             layoutHome.visibility = View.VISIBLE
             tvStaffInfo.text = "${prefs.staffName ?: "Staff"} (@${prefs.username ?: ""})"
             tvStatus.text = "Status: ${CallService.currentStatus}"
-            startCallService()
+            startCallService(reconnect = true)
             openWebCrm()
         } else {
             webViewCrm.visibility = View.GONE
@@ -282,7 +278,6 @@ class MainActivity : AppCompatActivity() {
                 prefs.username = json.getString("username")
 
                 runOnUiThread {
-                    stopService(Intent(this@MainActivity, CallService::class.java))
                     clearWebViewSession()
                     Toast.makeText(this@MainActivity, "Device Paired!", Toast.LENGTH_SHORT).show()
                     updateUiState()

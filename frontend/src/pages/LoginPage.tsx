@@ -51,13 +51,15 @@ export const LoginPage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-navy-900 flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl overflow-hidden">
-        <div className="bg-navy-800 px-6 py-6 text-white text-center">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-navy-700 mb-3">
-            <Shield className="w-6 h-6 text-emerald-400" />
-          </div>
-          <h1 className="text-2xl font-bold tracking-wide">AMAN CRM</h1>
-          <p className="text-xs text-slate-300 mt-1">
+      <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-200">
+        <div className="bg-white px-6 pt-7 pb-5 text-center border-b border-slate-100">
+          <img
+            src="./motilal-oswal-logo.png"
+            alt="Motilal Oswal"
+            className="h-14 mx-auto mb-2 object-contain"
+          />
+          <h1 className="text-lg font-bold tracking-wide text-indigo-950">Motilal Oswal CRM</h1>
+          <p className="text-xs text-slate-500 mt-0.5">
             {needsSetup ? 'Initial Admin Account Setup' : 'Financial Services & Telecalling CRM'}
           </p>
         </div>

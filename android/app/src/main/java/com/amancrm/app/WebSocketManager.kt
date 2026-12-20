@@ -11,7 +11,8 @@ class WebSocketManager(
     private val onStatusChange: (String) -> Unit,
     private val onCallRequest: (requestId: String, callRequestId: Int, customerName: String, phoneNumber: String) -> Unit,
     private val onEndCall: ((requestId: String) -> Unit)? = null,
-    private val onFollowupReminder: ((customerName: String, phoneNumber: String, date: String, time: String, remarks: String) -> Unit)? = null
+    private val onFollowupReminder: ((customerName: String, phoneNumber: String, date: String, time: String, remarks: String) -> Unit)? = null,
+    private val onWhatsAppSend: ((phoneNumber: String, message: String) -> Unit)? = null
 ) {
     private val client = OkHttpClient.Builder()
         .pingInterval(20, TimeUnit.SECONDS)
@@ -73,6 +74,10 @@ class WebSocketManager(
                         val time = json.optString("followup_time")
                         val remarks = json.optString("remarks")
                         mainHandler.post { onFollowupReminder?.invoke(name, phone, date, time, remarks) }
+                    } else if (event == "WHATSAPP_SEND") {
+                        val phone = json.optString("phone_number")
+                        val message = json.optString("message")
+                        mainHandler.post { onWhatsAppSend?.invoke(phone, message) }
                     }
                 } catch (_: Exception) {
                 }

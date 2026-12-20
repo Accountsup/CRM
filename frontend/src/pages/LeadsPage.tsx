@@ -228,12 +228,15 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
     e.preventDefault();
     if (!detailData?.lead || !waMessage.trim()) return;
     const msg = waMessage.trim();
-    await api.post(`/api/leads/${detailData.lead.id}/remarks`, {
-      remark: `[WA] ${msg}`,
+    const res = await api.post('/api/calls/whatsapp', {
+      lead_id: detailData.lead.id,
+      phone_number: detailData.lead.mobile_number,
+      message: msg,
     });
-    const digits = detailData.lead.mobile_number.replace(/\D/g, '');
-    const formatted = digits.length === 10 ? `91${digits}` : digits;
-    window.open(`https://wa.me/${formatted}?text=${encodeURIComponent(msg)}`, '_blank', 'noreferrer');
+    if (res.data?.status !== 'sent_to_phone') {
+      const formatted = res.data?.formatted_phone || detailData.lead.mobile_number.replace(/\D/g, '');
+      window.open(`https://wa.me/${formatted}?text=${encodeURIComponent(msg)}`, '_blank', 'noreferrer');
+    }
     setWaMessage('');
     await openLeadDetail(detailData.lead.id);
   };

@@ -92,6 +92,9 @@ class CallService : Service() {
                     .setAutoCancel(true)
                     .build()
                 nm.notify((System.currentTimeMillis() % 100000).toInt(), notif)
+            },
+            onWhatsAppSend = { phoneNumber, message ->
+                openWhatsAppChat(phoneNumber, message)
             }
         )
         registerCallStateObserver()
@@ -174,6 +177,25 @@ class CallService : Service() {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         startActivity(intent)
+    }
+
+    private fun openWhatsAppChat(phoneNumber: String, message: String) {
+        val url = "https://wa.me/$phoneNumber?text=${Uri.encode(message)}"
+        val waIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            setPackage("com.whatsapp")
+        }
+        try {
+            startActivity(waIntent)
+        } catch (_: Exception) {
+            try {
+                waIntent.setPackage("com.whatsapp.w4b")
+                startActivity(waIntent)
+            } catch (_: Exception) {
+                waIntent.setPackage(null)
+                startActivity(waIntent)
+            }
+        }
     }
 
     private fun scheduleRecordingScan() {

@@ -307,19 +307,25 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
   const handleSendDispositionWhatsApp = async () => {
     const digits = phone.replace(/\D/g, '');
     if (digits.length < 7) return;
-    const withCountry = digits.length === 10 ? `91${digits}` : digits;
     const displayName =
-      customerName && !customerName.startsWith('Unknown (') ? customerName : 'Sir/Ma\'am';
+      customerName && !customerName.startsWith('Unknown (') ? customerName : "Sir/Ma'am";
     const msg =
       remarks.trim() ||
       `Hello ${displayName}, thank you for speaking with us from Motilal Oswal!`;
-    if (leadId) {
-      try {
-        await api.post(`/api/leads/${leadId}/remarks`, { remark: `[WA] ${msg}` });
-      } catch {
-        // non-blocking
+    try {
+      const res = await api.post('/api/calls/whatsapp', {
+        lead_id: leadId || null,
+        phone_number: phone.trim(),
+        message: msg,
+      });
+      if (res.data?.status === 'sent_to_phone') {
+        setStatusText('WhatsApp opened on your phone');
+        return;
       }
+    } catch {
+      // fall through to browser WhatsApp
     }
+    const withCountry = digits.length === 10 ? `91${digits}` : digits;
     window.open(`https://wa.me/${withCountry}?text=${encodeURIComponent(msg)}`, '_blank', 'noreferrer');
   };
 

@@ -24,6 +24,49 @@ class RecordingStatusUpdate(BaseModel):
     error: Optional[str] = None
 
 
+class WhatsAppSendRequest(BaseModel):
+    lead_id: Optional[int] = None
+    phone_number: str
+    message: str
+
+
+@router.post("/whatsapp")
+async def send_whatsapp_to_phone(
+    payload: WhatsAppSendRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Send a pre-filled WhatsApp message intent to the user's paired Android phone."""
+    from app.models.models import LeadRemark
+
+    digits = "".join(ch for ch in payload.phone_number if ch.isdigit())
+    if len(digits) < 7:
+        raise HTTPException(status_code=400, detail="Invalid phone number.")
+    formatted = f"91{digits}" if len(digits) == 10 else digits
+    msg = payload.message.strip()
+    if not msg:
+        raise HTTPException(status_code=400, detail="Message cannot be empty.")
+
+    if payload.lead_id:
+        lead = db.query(Lead).filter(Lead.id == payload.lead_id).first()
+        if lead:
+            db.add(LeadRemark(lead_id=lead.id, user_id=current_user.id, remark=f"[WA] {msg}"))
+            lead.last_contact_date = datetime.now(timezone.utc)
+            db.commit()
+
+    is_online = manager.is_user_online(current_user.id)
+    if is_online:
+        device_id = await manager.send_call_request(current_user.id, {
+            "event": "WHATSAPP_SEND",
+            "phone_number": formatted,
+            "message": msg,
+        })
+        if device_id:
+            return {"status": "sent_to_phone", "formatted_phone": formatted}
+
+    return {"status": "device_offline", "formatted_phone": formatted}
+
+
 def _resolve_user_or_device(
     credentials: HTTPAuthorizationCredentials | None = Depends(security_scheme),
     db: Session = Depends(get_db),

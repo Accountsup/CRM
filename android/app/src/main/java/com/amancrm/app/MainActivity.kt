@@ -433,6 +433,15 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (::webViewCrm.isInitialized && webViewCrm.visibility == View.VISIBLE && webViewCrm.canGoBack()) {
+            webViewCrm.goBack()
+        } else {
+            super.onBackPressed()
+        }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         wsManager.disconnect()

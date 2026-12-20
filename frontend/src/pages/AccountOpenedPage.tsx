@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { Phone, MessageCircle, Plus, Search, Award, X } from 'lucide-react';
+import { Phone, Plus, Search, Award, X } from 'lucide-react';
+import { WhatsAppIcon } from '../components/WhatsAppIcon';
 import { api } from '../services/api';
 import { Lead, DiallerTarget } from '../types';
 import { WhatsAppModal, WhatsAppTarget } from '../components/WhatsAppModal';
@@ -209,10 +210,10 @@ export const AccountOpenedPage: React.FC<Props> = ({ onCallLead, onOpenContact }
                           leadId: a.id,
                         })
                       }
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-green-50 hover:bg-green-100 text-green-700 text-[11px] font-semibold"
+                      title="Send WhatsApp (Phone first, browser fallback)"
+                      className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-[#25D366] hover:bg-[#1ebe57] text-white shadow-sm transition"
                     >
-                      <MessageCircle className="w-3 h-3" />
-                      WA
+                      <WhatsAppIcon className="w-4 h-4" />
                     </button>
                   </td>
                 </tr>

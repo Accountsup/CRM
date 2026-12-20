@@ -1,7 +1,8 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import {
-  Search, Plus, Phone, MessageCircle, Trash2, Upload, Download, UserCheck, X, Send, Clock, Save, Filter, ChevronLeft, ChevronRight, Users
+  Search, Plus, Phone, Trash2, Upload, Download, UserCheck, X, Send, Clock, Save, Filter, ChevronLeft, ChevronRight, Users
 } from 'lucide-react';
+import { WhatsAppIcon } from '../components/WhatsAppIcon';
 import { api } from '../services/api';
 import { Lead, User, DiallerTarget } from '../types';
 import { useAuth } from '../contexts/AuthContext';
@@ -592,11 +593,10 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
                               leadId: lead.id,
                             })
                           }
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-green-50 hover:bg-green-100 text-green-700 border border-green-200 text-[11px] font-semibold"
+                          className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-[#25D366] hover:bg-[#1ebe57] text-white shadow-sm transition"
                           title="Send WhatsApp (Phone first, browser fallback)"
                         >
-                          <MessageCircle className="w-3 h-3" />
-                          WA
+                          <WhatsAppIcon className="w-4 h-4" />
                         </button>
                       )}
                       {canDelete && (
@@ -995,10 +995,10 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
                 {/* WhatsApp Chat Panel */}
                 {canWhatsApp && (
                 <div className="border border-emerald-200 rounded-xl overflow-hidden">
-                  <div className="bg-emerald-700 text-white px-3.5 py-2 flex items-center justify-between">
+                  <div className="bg-[#075E54] text-white px-3.5 py-2 flex items-center justify-between">
                     <span className="text-xs font-bold flex items-center gap-1.5">
-                      <MessageCircle className="w-4 h-4" />
-                      WhatsApp Chat Log & Quick Send
+                      <WhatsAppIcon className="w-4 h-4 text-[#25D366]" />
+                      WhatsApp Chat Log &amp; Quick Send
                     </span>
                     <span className="text-[10px] text-emerald-100">Motilal Oswal</span>
                   </div>

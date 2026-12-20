@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { CalendarClock, ChevronLeft, ChevronRight, Clock, Calendar } from 'lucide-react';
 
 interface Props {
@@ -55,6 +55,21 @@ export const CallbackDateTimePicker: React.FC<Props> = ({ date, time, onChange }
   const [hour12, setHour12] = useState(parsedTime.hour12);
   const [minute, setMinute] = useState(parsedTime.minute);
   const [ampm, setAmpm] = useState<'AM' | 'PM'>(parsedTime.ampm);
+
+  useEffect(() => {
+    setHour12(parsedTime.hour12);
+    setMinute(parsedTime.minute);
+    setAmpm(parsedTime.ampm);
+  }, [parsedTime.hour12, parsedTime.minute, parsedTime.ampm]);
+
+  useEffect(() => {
+    if (!date) return;
+    const d = new Date(`${date}T12:00:00`);
+    if (!isNaN(d.getTime())) {
+      setViewYear(d.getFullYear());
+      setViewMonth(d.getMonth());
+    }
+  }, [date]);
 
   const commitTime = (h12: number, min: string, ap: 'AM' | 'PM', targetDate = date) => {
     let h24 = h12 % 12;

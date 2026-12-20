@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { MessageCircle, Send, X } from 'lucide-react';
+import { Send, X } from 'lucide-react';
+import { WhatsAppIcon } from './WhatsAppIcon';
 import { useAuth } from '../contexts/AuthContext';
 import { sendWhatsAppSmart } from './ContactDetailDrawer';
 
@@ -62,10 +63,10 @@ export const WhatsAppModal: React.FC<Props> = ({ target, onClose }) => {
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
-        <div className="bg-emerald-700 text-white px-5 py-3.5 flex items-center justify-between">
+        <div className="bg-[#075E54] text-white px-5 py-3.5 flex items-center justify-between">
           <div>
             <div className="text-sm font-bold flex items-center gap-2">
-              <MessageCircle className="w-4 h-4" />
+              <WhatsAppIcon className="w-5 h-5 text-[#25D366]" />
               Send WhatsApp Message
             </div>
             <div className="text-[11px] text-emerald-100 font-mono">

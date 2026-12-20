@@ -30,7 +30,7 @@ def list_followups(
     elif filter_type == "completed":
         query = query.filter(FollowUp.is_completed == True)
 
-    items = query.order_by(FollowUp.followup_date.asc()).all()
+    items = query.order_by(FollowUp.followup_date.asc(), FollowUp.followup_time.asc().nullslast()).all()
     return [
         {
             "id": f.id,
@@ -38,6 +38,7 @@ def list_followups(
             "customer_name": f.lead.customer_name if f.lead else "",
             "mobile_number": f.lead.mobile_number if f.lead else "",
             "assigned_to_id": f.assigned_to_id,
+            "assigned_to_name": f.assigned_to.full_name if getattr(f, "assigned_to", None) else "",
             "followup_date": f.followup_date,
             "followup_time": f.followup_time,
             "followup_type": f.followup_type,
@@ -101,5 +102,11 @@ def update_followup(followup_id: int, payload: FollowUpUpdate, db: Session = Dep
         setattr(fu, k, v)
     if payload.is_completed is True and not fu.completed_at:
         fu.completed_at = datetime.now(timezone.utc)
+    # Keep parent Lead's next_followup_date/time in sync when rescheduled
+    if fu.lead and ("followup_date" in data or "followup_time" in data):
+        if "followup_date" in data:
+            fu.lead.next_followup_date = fu.followup_date
+        if "followup_time" in data:
+            fu.lead.next_followup_time = fu.followup_time
     db.commit()
     return {"message": "Follow-up updated."}

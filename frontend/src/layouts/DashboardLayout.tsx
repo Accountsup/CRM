@@ -7,6 +7,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/api';
 import { FloatingDialler } from '../components/FloatingDialler';
 import { DiallerTarget } from '../types';
+import { formatTime12h } from '../utils/format';
 
 interface Props {
   activePage: string;
@@ -120,12 +121,12 @@ export const DashboardLayout: React.FC<Props> = ({
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+        <div className="px-3 py-3 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
           <div className="flex-1 flex items-center justify-center min-w-0">
             <img
               src="./motilal-oswal-logo.png"
               alt="Motilal Oswal"
-              className="max-h-12 w-auto object-contain"
+              className="h-14 w-auto max-w-[185px] object-contain"
             />
           </div>
           <button
@@ -208,7 +209,7 @@ export const DashboardLayout: React.FC<Props> = ({
 
           <div className="flex items-center gap-2.5 shrink-0">
             <a
-              href="./mo-crm.apk"
+              href="./app-debug.apk"
               download="MO-CRM.apk"
               title="Download MO CRM Mobile Application (APK)"
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-xs font-semibold text-white shadow-sm transition whitespace-nowrap"
@@ -257,7 +258,7 @@ export const DashboardLayout: React.FC<Props> = ({
                 <Bell className="w-4 h-4 text-amber-600 shrink-0" />
                 <span>
                   <strong>Follow-up Due:</strong> {dueReminder.customer_name} ({dueReminder.mobile_number}) at{' '}
-                  <strong>{String(dueReminder.followup_time).slice(0, 5)}</strong>
+                  <strong>{formatTime12h(dueReminder.followup_time)}</strong>
                   {dueReminder.remarks ? ` — ${dueReminder.remarks}` : ''}
                 </span>
               </div>

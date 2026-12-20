@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { Phone, UserPlus, X, Download, MessageCircle, Search, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Phone, UserPlus, X, Download, Search, ChevronLeft, ChevronRight } from 'lucide-react';
+import { WhatsAppIcon } from '../components/WhatsAppIcon';
 import { api, getApiBaseUrl } from '../services/api';
 import { CallHistoryItem, DiallerTarget } from '../types';
 import { useAuth } from '../contexts/AuthContext';
@@ -12,7 +13,8 @@ interface Props {
 }
 
 export const CallHistoryPage: React.FC<Props> = ({ onCallLead, onOpenContact }) => {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
+  const isAdmin = user?.role === 'ADMIN';
   const [calls, setCalls] = useState<CallHistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -230,6 +232,7 @@ export const CallHistoryPage: React.FC<Props> = ({ onCallLead, onOpenContact }) 
             <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
               <tr>
                 <th className="px-4 py-2.5 font-semibold whitespace-nowrap">Contact / Number</th>
+                {isAdmin && <th className="px-4 py-2.5 font-semibold whitespace-nowrap">Advisor</th>}
                 <th className="px-4 py-2.5 font-semibold whitespace-nowrap">Status</th>
                 <th className="px-4 py-2.5 font-semibold whitespace-nowrap">Duration</th>
                 <th className="px-4 py-2.5 font-semibold whitespace-nowrap">Disposition</th>
@@ -267,6 +270,11 @@ export const CallHistoryPage: React.FC<Props> = ({ onCallLead, onOpenContact }) 
                         {formatPhone(c.phone_number)}
                       </div>
                     </td>
+                    {isAdmin && (
+                      <td className="px-4 py-2.5 text-slate-600 whitespace-nowrap">
+                        {(c as any).staff_name || '-'}
+                      </td>
+                    )}
                     <td className="px-4 py-2.5 whitespace-nowrap">
                       <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-medium whitespace-nowrap">
                         {c.status}
@@ -328,11 +336,10 @@ export const CallHistoryPage: React.FC<Props> = ({ onCallLead, onOpenContact }) 
                             leadId: c.lead_id,
                           })
                         }
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-green-50 hover:bg-green-100 text-green-700 border border-green-200 text-[11px] font-semibold"
+                        className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-[#25D366] hover:bg-[#1ebe57] text-white shadow-sm transition"
                         title="Send WhatsApp (Phone first, browser fallback)"
                       >
-                        <MessageCircle className="w-3 h-3" />
-                        WA
+                        <WhatsAppIcon className="w-4 h-4" />
                       </button>
                       {isUnknown && (
                         <button

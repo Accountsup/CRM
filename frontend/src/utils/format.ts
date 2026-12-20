@@ -45,6 +45,17 @@ export function formatDateTime(value?: string | Date | null): string {
   return `${datePart}, ${timePart}`;
 }
 
+export function formatTime12h(timeStr?: string | null): string {
+  if (!timeStr) return '';
+  const parts = String(timeStr).split(':');
+  const hhRaw = parseInt(parts[0], 10);
+  const mmRaw = parseInt(parts[1] || '0', 10);
+  if (Number.isNaN(hhRaw)) return String(timeStr);
+  const ampm = hhRaw >= 12 ? 'PM' : 'AM';
+  const hh12 = hhRaw % 12 === 0 ? 12 : hhRaw % 12;
+  return `${String(hh12).padStart(2, '0')}:${String(Number.isNaN(mmRaw) ? 0 : mmRaw).padStart(2, '0')} ${ampm}`;
+}
+
 export function formatDuration(totalSeconds?: number | null): string {
   const s = Math.max(0, Math.floor(totalSeconds || 0));
   const hrs = String(Math.floor(s / 3600)).padStart(2, '0');

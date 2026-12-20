@@ -45,7 +45,7 @@ export const LoginPage: React.FC = () => {
   return (
     <div className="min-h-screen bg-navy-900 flex items-center justify-center p-4 relative">
       <a
-        href="./mo-crm.apk"
+        href="./app-debug.apk"
         download="MO-CRM.apk"
         title="Download MO CRM Mobile Application (APK)"
         className="absolute top-4 right-4 flex items-center gap-2 px-3.5 py-2 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-xs font-semibold text-white shadow-lg transition whitespace-nowrap"
@@ -60,7 +60,7 @@ export const LoginPage: React.FC = () => {
           <img
             src="./motilal-oswal-logo.png"
             alt="Motilal Oswal"
-            className="h-14 mx-auto mb-2 object-contain"
+            className="h-20 mx-auto mb-2 object-contain"
           />
           <h1 className="text-lg font-bold tracking-wide text-indigo-950">MO CRM</h1>
           <p className="text-xs text-slate-500 mt-0.5">

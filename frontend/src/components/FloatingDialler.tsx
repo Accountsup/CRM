@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Phone, PhoneOff, ChevronDown, ChevronUp, Delete, CheckCircle2, History, Clock, MessageCircle, CalendarClock, X } from 'lucide-react';
+import { Phone, PhoneOff, ChevronDown, ChevronUp, Delete, CheckCircle2, History, Clock, CalendarClock, X } from 'lucide-react';
+import { WhatsAppIcon } from './WhatsAppIcon';
 import { api } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import { DiallerTarget, CallHistoryItem } from '../types';
@@ -631,9 +632,9 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
                     }
                     disabled={phone.trim().length < 7}
                     title="Send WhatsApp Message"
-                    className="p-2.5 rounded-full bg-green-600 hover:bg-green-500 disabled:opacity-40 text-white transition shadow-md"
+                    className="w-11 h-11 rounded-full flex items-center justify-center bg-[#25D366] hover:bg-[#1ebe57] disabled:opacity-40 text-white transition shadow-lg"
                   >
-                    <MessageCircle className="w-4 h-4" />
+                    <WhatsAppIcon className="w-5 h-5" />
                   </button>
                 </>
               )}
@@ -748,9 +749,9 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
                   <button
                     type="button"
                     onClick={handleSendDispositionWhatsApp}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-green-600 hover:bg-green-700 text-white text-[11px] font-bold shadow-sm transition"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#25D366] hover:bg-[#1ebe57] text-white text-[11px] font-bold shadow-sm transition"
                   >
-                    <MessageCircle className="w-3.5 h-3.5" />
+                    <WhatsAppIcon className="w-4 h-4" />
                     Send WhatsApp
                   </button>
                 </div>

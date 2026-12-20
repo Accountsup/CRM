@@ -268,6 +268,7 @@ def call_history(limit: int = 100, db: Session = Depends(get_db), current_user: 
             "customer_name": c.lead.customer_name if c.lead else c.customer_name,
             "phone_number": c.phone_number,
             "staff_id": c.staff_id,
+            "staff_name": c.staff.full_name if getattr(c, "staff", None) else "",
             "status": c.status,
             "requested_at": c.requested_at,
             "delivered_at": c.delivered_at,

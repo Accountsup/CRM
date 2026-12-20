@@ -15,8 +15,13 @@ class DeviceConnectionManager:
             self.active_connections[user_id] = {}
         self.active_connections[user_id][device_id] = websocket
 
-    def disconnect(self, user_id: int, device_id: int):
+    def disconnect(self, user_id: int, device_id: int, websocket: WebSocket | None = None):
         if user_id in self.active_connections:
+            if websocket is not None:
+                current = self.active_connections[user_id].get(device_id)
+                if current is not websocket:
+                    # A newer WebSocket connection has already replaced this one.
+                    return
             self.active_connections[user_id].pop(device_id, None)
             if not self.active_connections[user_id]:
                 del self.active_connections[user_id]

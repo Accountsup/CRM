@@ -5,6 +5,7 @@ import android.os.Looper
 import okhttp3.*
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 class WebSocketManager(
     private val prefs: SecurePrefs,
@@ -18,14 +19,22 @@ class WebSocketManager(
         .pingInterval(20, TimeUnit.SECONDS)
         .build()
 
+    @Volatile
     private var webSocket: WebSocket? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val handledRequestIds = HashSet<String>()
+    @Volatile
     private var shouldReconnect = false
+    private val connectionGen = AtomicLong(0)
 
     fun connect() {
         val token = prefs.deviceToken ?: return
         shouldReconnect = true
+        val gen = connectionGen.incrementAndGet()
+        val oldSocket = webSocket
+        webSocket = null
+        oldSocket?.close(1000, "Replaced by new connection")
+
         val wsBase = prefs.serverUrl
             .replace("https://", "wss://")
             .replace("http://", "ws://")
@@ -33,14 +42,17 @@ class WebSocketManager(
 
         onStatusChange("Reconnecting...")
         val request = Request.Builder().url(url).build()
-        val socket = client.newWebSocket(request, object : WebSocketListener() {
+        webSocket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {
-                if (ws !== webSocket) return
+                if (connectionGen.get() != gen) {
+                    ws.close(1000, "Stale connection")
+                    return
+                }
                 mainHandler.post { onStatusChange("Connected") }
             }
 
             override fun onMessage(ws: WebSocket, text: String) {
-                if (ws !== webSocket) return
+                if (connectionGen.get() != gen) return
                 try {
                     val json = JSONObject(text)
                     val event = json.optString("event")
@@ -50,7 +62,6 @@ class WebSocketManager(
                         val name = json.optString("customer_name")
                         val phone = json.optString("phone_number")
 
-                        // Deduplicate WebSocket messages
                         if (reqId.isNotEmpty() && !handledRequestIds.contains(reqId)) {
                             handledRequestIds.add(reqId)
                             ws.send(JSONObject().apply {
@@ -86,24 +97,23 @@ class WebSocketManager(
             }
 
             override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
-                if (ws !== webSocket) return
+                if (connectionGen.get() != gen) return
                 mainHandler.post { onStatusChange("Disconnected") }
-                scheduleReconnect()
+                scheduleReconnect(gen)
             }
 
             override fun onClosed(ws: WebSocket, code: Int, reason: String) {
-                if (ws !== webSocket) return
+                if (connectionGen.get() != gen) return
                 mainHandler.post { onStatusChange("Disconnected") }
-                if (code != 4001) scheduleReconnect()
+                if (code != 4001) scheduleReconnect(gen)
             }
         })
-        webSocket = socket
     }
 
-    private fun scheduleReconnect() {
-        if (!shouldReconnect) return
+    private fun scheduleReconnect(gen: Long) {
+        if (!shouldReconnect || connectionGen.get() != gen) return
         mainHandler.postDelayed({
-            if (shouldReconnect && prefs.deviceToken != null) {
+            if (shouldReconnect && connectionGen.get() == gen && prefs.deviceToken != null) {
                 connect()
             }
         }, 4000)
@@ -119,6 +129,7 @@ class WebSocketManager(
 
     fun disconnect() {
         shouldReconnect = false
+        connectionGen.incrementAndGet()
         webSocket?.close(1000, "User disconnected")
         webSocket = null
         onStatusChange("Disconnected")

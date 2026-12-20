@@ -141,11 +141,12 @@ async def device_websocket(websocket: WebSocket, token: str = Query(...)):
                             if call_req.recording_status == "Not Available":
                                 call_req.recording_status = "Processing"
                         db.commit()
-    except WebSocketDisconnect:
+    except (WebSocketDisconnect, Exception):
         pass
     finally:
-        manager.disconnect(user_id, device_id)
-        device.is_online = False
+        manager.disconnect(user_id, device_id, websocket)
+        if not manager.is_user_online(user_id):
+            device.is_online = False
         device.last_seen_at = datetime.now(timezone.utc)
         session_row.disconnected_at = datetime.now(timezone.utc)
         db.commit()

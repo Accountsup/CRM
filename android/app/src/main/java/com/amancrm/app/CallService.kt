@@ -333,6 +333,7 @@ class CallService : Service() {
                 if (attempt < 3) {
                     handler.postDelayed({ uploadRecordingFile(callReqId, file, attempt + 1) }, 5_000)
                 } else {
+                    if (file.parentFile == cacheDir) file.delete()
                     reportRecordingStatus(callReqId, "Failed", e.message ?: "Upload failed")
                 }
             }
@@ -345,8 +346,11 @@ class CallService : Service() {
                     if (attempt < 3 && code >= 500) {
                         handler.postDelayed({ uploadRecordingFile(callReqId, file, attempt + 1) }, 5_000)
                     } else {
+                        if (file.parentFile == cacheDir) file.delete()
                         reportRecordingStatus(callReqId, "Failed", "Server rejected recording (HTTP $code)")
                     }
+                } else if (file.parentFile == cacheDir) {
+                    file.delete()
                 }
             }
         })
@@ -390,6 +394,18 @@ class CallService : Service() {
     }
 
     override fun onDestroy() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (telephonyCallback as? TelephonyCallback)?.let {
+                    telephonyManager?.unregisterTelephonyCallback(it)
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                phoneStateListener?.let {
+                    telephonyManager?.listen(it, PhoneStateListener.LISTEN_NONE)
+                }
+            }
+        } catch (_: Exception) {}
         wsManager.disconnect()
         super.onDestroy()
     }

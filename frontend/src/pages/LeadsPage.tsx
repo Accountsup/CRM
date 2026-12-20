@@ -1,12 +1,13 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import {
-  Search, Plus, Phone, MessageCircle, Trash2, Upload, Download, UserCheck, X, Send, Clock, Save, Filter
+  Search, Plus, Phone, MessageCircle, Trash2, Upload, Download, UserCheck, X, Send, Clock, Save, Filter, ChevronLeft, ChevronRight, Users
 } from 'lucide-react';
 import { api } from '../services/api';
 import { Lead, User, DiallerTarget } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { sendWhatsAppSmart } from '../components/ContactDetailDrawer';
 import { WhatsAppModal, WhatsAppTarget } from '../components/WhatsAppModal';
+import { formatPhone } from '../utils/format';
 
 interface Props {
   filterMode?: 'all' | 'unassigned' | 'hot' | 'contacts';
@@ -48,6 +49,8 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
   const [cbReason, setCbReason] = useState('');
   const [cbSaving, setCbSaving] = useState(false);
   const [waModalTarget, setWaModalTarget] = useState<WhatsAppTarget | null>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
   const [uiConfig, setUiConfig] = useState<any>({
     show_filters: true,
     mask_numbers: false,
@@ -69,7 +72,7 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
   const canDelete = isAdmin || uiConfig.allow_delete === true;
 
   const displayPhone = (mobile: string) => {
-    if (!shouldMask) return mobile;
+    if (!shouldMask) return formatPhone(mobile);
     const digits = mobile.replace(/\D/g, '');
     return digits.length >= 4 ? `XXXXXX${digits.slice(-4)}` : 'XXXXXX';
   };
@@ -311,15 +314,20 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
     const url = window.URL.createObjectURL(new Blob([res.data]));
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'aman_crm_leads.csv';
+    a.download = 'mo_crm_leads.csv';
     a.click();
+    window.URL.revokeObjectURL(url);
   };
 
-  const formatWhatsApp = (mobile: string) => {
-    const digits = mobile.replace(/\D/g, '');
-    const withCountry = digits.length === 10 ? `91${digits}` : digits;
-    return `https://wa.me/${withCountry}`;
-  };
+  useEffect(() => {
+    setPage(1);
+  }, [search, selectedSources, selectedPriorities, selectedStatuses, selectedAssignees, filterMode, pageSize]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredLeads.length / pageSize));
+  const paginatedLeads = useMemo(() => {
+    const start = (page - 1) * pageSize;
+    return filteredLeads.slice(start, start + pageSize);
+  }, [filteredLeads, page, pageSize]);
 
   return (
     <div className="space-y-4">
@@ -367,10 +375,14 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
 
         <div className="flex items-center gap-2">
           {isAdmin && (
-            <label className="cursor-pointer flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-xs font-semibold rounded-lg">
+            <label
+              role="button"
+              tabIndex={0}
+              className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-800 text-xs font-semibold rounded-lg transition"
+            >
               <Upload className="w-3.5 h-3.5" />
               Import CSV/XLSX
-              <input type="file" accept=".csv,.xlsx" onChange={handleImport} className="hidden" />
+              <input id="leads-import-file" name="leads_import_file" type="file" accept=".csv,.xlsx" onChange={handleImport} className="hidden" />
             </label>
           )}
           {canExport && (
@@ -441,7 +453,9 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
                   { key: 'source' as const, label: 'Source', options: uniqueSources, selected: selectedSources, setter: setSelectedSources },
                   { key: 'priority' as const, label: 'Priority', options: uniquePriorities, selected: selectedPriorities, setter: setSelectedPriorities },
                   { key: 'status' as const, label: 'Status', options: uniqueStatuses, selected: selectedStatuses, setter: setSelectedStatuses },
-                  { key: 'assigned' as const, label: 'Assigned To', options: uniqueAssignees, selected: selectedAssignees, setter: setSelectedAssignees },
+                  ...(filterMode === 'unassigned'
+                    ? []
+                    : [{ key: 'assigned' as const, label: 'Assigned To', options: uniqueAssignees, selected: selectedAssignees, setter: setSelectedAssignees }]),
                 ].map((col) => (
                   <th key={col.key} className="px-3 py-2.5 font-semibold relative">
                     <button
@@ -493,7 +507,7 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredLeads.map((lead) => (
+              {paginatedLeads.map((lead) => (
                 <tr key={lead.id} className="hover:bg-slate-50">
                   {isAdmin && (
                     <td className="px-3 py-2.5">
@@ -513,23 +527,23 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
                     className="px-3 py-2.5 cursor-pointer group"
                     title="Click to view full details, call history & WhatsApp chat"
                   >
-                    <div className="font-semibold text-indigo-950 group-hover:text-indigo-600 underline decoration-dotted">
+                    <div className="font-semibold text-indigo-950 group-hover:text-indigo-600 group-hover:underline">
                       {lead.customer_name}
                     </div>
                     {lead.city && <div className="text-[11px] text-slate-400">{lead.city}</div>}
                   </td>
                   <td
                     onClick={() => openLeadDetail(lead.id)}
-                    className="px-3 py-2.5 font-mono text-indigo-800 hover:text-indigo-600 cursor-pointer"
+                    className="px-3 py-2.5 font-mono text-slate-700 hover:text-indigo-700 cursor-pointer whitespace-nowrap"
                     title="Click to view full details, call history & WhatsApp chat"
                   >
-                    <div className="underline decoration-dotted">{displayPhone(lead.mobile_number)}</div>
+                    <div className="hover:underline">{displayPhone(lead.mobile_number)}</div>
                     {lead.alternate_mobile && (
                       <div className="text-[11px] text-slate-500">+ {displayPhone(lead.alternate_mobile)}</div>
                     )}
                   </td>
-                  <td className="px-3 py-2.5">{lead.lead_source}</td>
-                  <td className="px-3 py-2.5">
+                  <td className="px-3 py-2.5 whitespace-nowrap">{lead.lead_source}</td>
+                  <td className="px-3 py-2.5 whitespace-nowrap">
                     <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
                       lead.lead_priority === 'Urgent' || lead.lead_priority === 'High'
                         ? 'bg-rose-50 text-rose-700'
@@ -538,71 +552,134 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
                       {lead.lead_priority}
                     </span>
                   </td>
-                  <td className="px-3 py-2.5">
+                  <td className="px-3 py-2.5 whitespace-nowrap">
                     <select
                       value={lead.lead_status}
                       onChange={(e) => handleStatusChange(lead.id, e.target.value)}
-                      className="text-xs border border-slate-200 rounded px-1.5 py-1 bg-white"
+                      className="text-xs border border-slate-200 rounded-lg px-2 py-1 bg-white"
                     >
                       {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
                     </select>
                   </td>
-                  <td className="px-3 py-2.5 text-slate-600">
-                    {lead.assigned_to_name || <span className="text-amber-600 font-medium">Unassigned</span>}
-                  </td>
-                  <td className="px-3 py-2.5 text-right space-x-1.5 whitespace-nowrap">
-                    <button
-                      onClick={() =>
-                        onCallLead({
-                          leadId: lead.id,
-                          customerName: lead.customer_name,
-                          phoneNumber: lead.mobile_number,
-                        })
-                      }
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold"
-                    >
-                      <Phone className="w-3 h-3" />
-                      Call
-                    </button>
-                    {canWhatsApp && (
+                  {filterMode !== 'unassigned' && (
+                    <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">
+                      {lead.assigned_to_name || <span className="text-amber-600 font-medium">Unassigned</span>}
+                    </td>
+                  )}
+                  <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                    <div className="inline-flex items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() =>
-                          setWaModalTarget({
-                            phoneNumber: lead.mobile_number,
-                            customerName: lead.customer_name,
+                          onCallLead({
                             leadId: lead.id,
+                            customerName: lead.customer_name,
+                            phoneNumber: lead.mobile_number,
                           })
                         }
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-green-50 hover:bg-green-100 text-green-700 text-[11px] font-semibold"
-                        title="Send WhatsApp (Phone first, browser fallback)"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold"
                       >
-                        <MessageCircle className="w-3 h-3" />
-                        WA
+                        <Phone className="w-3 h-3" />
+                        Call
                       </button>
-                    )}
-                    {canDelete && (
-                      <button
-                        onClick={() => handleDelete(lead.id)}
-                        className="inline-flex items-center p-1 rounded text-rose-600 hover:bg-rose-50"
-                        title="Delete Lead"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                      {canWhatsApp && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setWaModalTarget({
+                              phoneNumber: lead.mobile_number,
+                              customerName: lead.customer_name,
+                              leadId: lead.id,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-green-50 hover:bg-green-100 text-green-700 border border-green-200 text-[11px] font-semibold"
+                          title="Send WhatsApp (Phone first, browser fallback)"
+                        >
+                          <MessageCircle className="w-3 h-3" />
+                          WA
+                        </button>
+                      )}
+                      {canDelete && (
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(lead.id)}
+                          className="inline-flex items-center p-1.5 ml-2 rounded-lg text-rose-600 hover:bg-rose-50"
+                          title="Delete Lead"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
-              {leads.length === 0 && (
+              {filteredLeads.length === 0 && (
                 <tr>
-                  <td colSpan={isAdmin ? 8 : 7} className="px-4 py-8 text-center text-slate-400">
-                    No leads found.
+                  <td colSpan={(isAdmin ? 8 : 7) - (filterMode === 'unassigned' ? 1 : 0)} className="px-4 py-10 text-center">
+                    <Users className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                    <div className="text-xs font-semibold text-slate-600">
+                      {filterMode === 'unassigned'
+                        ? 'All leads are assigned!'
+                        : filterMode === 'contacts'
+                        ? 'No synced phone contacts found.'
+                        : 'No leads found.'}
+                    </div>
+                    {filterMode === 'all' && canAddLead && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAddModal(true)}
+                        className="mt-2 px-3 py-1.5 rounded-lg bg-indigo-950 hover:bg-indigo-900 text-white text-[11px] font-semibold"
+                      >
+                        + Add First Lead
+                      </button>
+                    )}
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
         </div>
+
+        {/* Pagination Bar */}
+        {filteredLeads.length > 0 && (
+          <div className="px-4 py-2.5 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+            <div className="flex items-center gap-2">
+              <span>Rows per page:</span>
+              <select
+                id="leads-page-size"
+                name="leads_page_size"
+                value={pageSize}
+                onChange={(e) => setPageSize(Number(e.target.value))}
+                className="border border-slate-300 rounded-lg px-2 py-1 bg-white text-xs"
+              >
+                <option value={25}>25</option>
+                <option value={50}>50</option>
+                <option value={100}>100</option>
+              </select>
+            </div>
+            <div className="flex items-center gap-2">
+              <span>Page {page} of {totalPages}</span>
+              <button
+                type="button"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="p-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40"
+                aria-label="Previous page"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                disabled={page >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="p-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40"
+                aria-label="Next page"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Add Lead Modal */}

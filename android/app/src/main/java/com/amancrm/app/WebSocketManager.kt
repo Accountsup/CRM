@@ -33,12 +33,14 @@ class WebSocketManager(
 
         onStatusChange("Reconnecting...")
         val request = Request.Builder().url(url).build()
-        webSocket = client.newWebSocket(request, object : WebSocketListener() {
+        val socket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {
+                if (ws !== webSocket) return
                 mainHandler.post { onStatusChange("Connected") }
             }
 
             override fun onMessage(ws: WebSocket, text: String) {
+                if (ws !== webSocket) return
                 try {
                     val json = JSONObject(text)
                     val event = json.optString("event")
@@ -84,15 +86,18 @@ class WebSocketManager(
             }
 
             override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
+                if (ws !== webSocket) return
                 mainHandler.post { onStatusChange("Disconnected") }
                 scheduleReconnect()
             }
 
             override fun onClosed(ws: WebSocket, code: Int, reason: String) {
+                if (ws !== webSocket) return
                 mainHandler.post { onStatusChange("Disconnected") }
                 if (code != 4001) scheduleReconnect()
             }
         })
+        webSocket = socket
     }
 
     private fun scheduleReconnect() {

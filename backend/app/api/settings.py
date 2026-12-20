@@ -3,7 +3,7 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.orm import Session
 from app.config import settings, BASE_DIR
 from app.database.session import get_db
@@ -139,6 +139,63 @@ def list_backups(admin: User = Depends(require_admin)):
         reverse=True,
     )
     return [{"filename": f.name, "size_bytes": f.stat().st_size, "created_at": datetime.fromtimestamp(f.stat().st_mtime).isoformat()} for f in files]
+
+
+@router.get("/backup/download")
+def stream_backup_download(request: Request, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    """Generate and stream a full JSON backup directly to the browser (persists even on ephemeral cloud hosts)."""
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    filename = f"mo_crm_backup_{timestamp}.json"
+    snapshot = {
+        "exported_at": datetime.now().isoformat(),
+        "users": [
+            {"id": u.id, "username": u.username, "full_name": u.full_name, "email": u.email, "phone": u.phone, "role_id": u.role_id, "is_active": u.is_active}
+            for u in db.query(User).all()
+        ],
+        "leads": [
+            {
+                "id": l.id, "customer_name": l.customer_name, "mobile_number": l.mobile_number,
+                "alternate_mobile": l.alternate_mobile, "city": l.city, "lead_source": l.lead_source,
+                "product_interest": l.product_interest, "lead_priority": l.lead_priority,
+                "lead_status": l.lead_status, "client_code": l.client_code,
+                "account_sub_status": l.account_sub_status, "assigned_to_id": l.assigned_to_id,
+                "remarks": l.remarks, "created_at": l.created_at.isoformat() if l.created_at else None,
+            }
+            for l in db.query(Lead).all()
+        ],
+        "followups": [
+            {
+                "id": f.id, "lead_id": f.lead_id, "assigned_to_id": f.assigned_to_id,
+                "followup_date": f.followup_date.isoformat() if f.followup_date else None,
+                "followup_time": f.followup_time.isoformat() if f.followup_time else None,
+                "followup_type": f.followup_type, "remarks": f.remarks, "is_completed": f.is_completed,
+            }
+            for f in db.query(FollowUp).all()
+        ],
+        "call_requests": [
+            {
+                "id": c.id, "request_uid": c.request_uid, "lead_id": c.lead_id, "staff_id": c.staff_id,
+                "customer_name": c.customer_name, "phone_number": c.phone_number, "status": c.status,
+                "duration_seconds": c.duration_seconds, "requested_at": c.requested_at.isoformat() if c.requested_at else None,
+            }
+            for c in db.query(CallRequest).all()
+        ],
+        "call_logs": [
+            {
+                "id": cl.id, "call_request_id": cl.call_request_id, "lead_id": cl.lead_id, "staff_id": cl.staff_id,
+                "outcome": cl.outcome, "remarks": cl.remarks, "recording_filename": cl.recording_filename,
+                "logged_at": cl.logged_at.isoformat() if cl.logged_at else None,
+            }
+            for cl in db.query(CallLog).all()
+        ],
+    }
+    payload = json.dumps(snapshot, indent=2)
+    log_audit(db, admin.id, "BACKUP_DOWNLOAD", "Database", filename, "Downloaded live JSON backup", get_client_ip(request))
+    return StreamingResponse(
+        iter([payload]),
+        media_type="application/json",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
 
 
 @router.get("/backups/{filename}")

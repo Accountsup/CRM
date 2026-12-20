@@ -3,7 +3,7 @@ import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell
 } from 'recharts';
-import { ChevronLeft, ChevronRight, Calendar, X, Phone } from 'lucide-react';
+import { ChevronLeft, ChevronRight, X, Phone } from 'lucide-react';
 import { api } from '../services/api';
 
 interface Props {
@@ -24,11 +24,11 @@ const DISPOSITION_COLORS: Record<string, string> = {
   'Switched Off': '#334155',
   'Not Interested': '#0f172a',
   'Wrong Number': '#475569',
-  'Other': '#4f46e5',
+  'Other': '#64748b',
 };
 
 function getColor(name: string): string {
-  return DISPOSITION_COLORS[name] || '#4f46e5';
+  return DISPOSITION_COLORS[name] || '#64748b';
 }
 
 function shiftDate(iso: string, mode: 'month' | 'week' | 'day', dir: number): string {
@@ -134,13 +134,14 @@ export const ActivityAnalytics: React.FC<Props> = ({ isAdmin }) => {
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
-              <label className="inline-flex items-center gap-1 px-2 text-xs font-semibold text-slate-700 cursor-pointer">
-                <Calendar className="w-3.5 h-3.5 text-indigo-700" />
+              <label className="inline-flex items-center px-2 text-xs font-semibold text-slate-700 cursor-pointer">
                 <input
+                  id="activity-anchor-date"
+                  name="activity_anchor_date"
                   type="date"
                   value={anchorDate}
                   onChange={(e) => e.target.value && setAnchorDate(e.target.value)}
-                  className="bg-transparent text-xs font-mono focus:outline-none cursor-pointer w-[112px]"
+                  className="bg-transparent text-xs font-mono focus:outline-none cursor-pointer w-[122px]"
                 />
               </label>
               <button
@@ -252,14 +253,20 @@ export const ActivityAnalytics: React.FC<Props> = ({ isAdmin }) => {
               <span className="text-[11px] font-medium text-slate-500">{data?.label}</span>
             </div>
             <div className="h-64">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={advisorCalls}>
-                  <XAxis dataKey="name" tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fontSize: 11 }} axisLine={false} tickLine={false} allowDecimals={false} />
-                  <Tooltip formatter={(v: any) => [`${v} calls`, 'Calls']} />
-                  <Bar dataKey="calls" fill="#0f213d" name="Calls" radius={[8, 8, 0, 0]} maxBarSize={48} />
-                </BarChart>
-              </ResponsiveContainer>
+              {advisorCalls.length === 0 || advisorCalls.every((a) => !a.calls) ? (
+                <div className="h-full flex items-center justify-center text-xs text-slate-400">
+                  No advisor calls recorded for {data?.label}.
+                </div>
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={advisorCalls}>
+                    <XAxis dataKey="name" tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
+                    <YAxis tick={{ fontSize: 11 }} axisLine={false} tickLine={false} allowDecimals={false} />
+                    <Tooltip formatter={(v: any) => [`${v} calls`, 'Calls']} />
+                    <Bar dataKey="calls" fill="#0f213d" name="Calls" radius={[8, 8, 0, 0]} maxBarSize={48} />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
             </div>
           </div>
         )}

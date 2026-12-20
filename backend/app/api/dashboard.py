@@ -21,24 +21,36 @@ def _fmt_hhmmss(seconds: int) -> str:
 def _build_staff_activity(db: Session) -> list[dict]:
     today = date.today()
     today_start = datetime.combine(today, datetime.min.time()).replace(tzinfo=timezone.utc)
+    opened_statuses = ["Account Opened", "Converted", "Success"]
     staff_role = db.query(Role).filter(Role.name == "STAFF").first()
-    staff_users = db.query(User).filter(User.role_id == staff_role.id).all() if staff_role else []
+    admin_role = db.query(Role).filter(Role.name == "ADMIN").first()
+    all_users = db.query(User).order_by(User.id.asc()).all()
     rows = []
-    for u in staff_users:
+    for u in all_users:
+        is_staff = bool(staff_role and u.role_id == staff_role.id)
+        is_admin = bool(admin_role and u.role_id == admin_role.id)
+        if not is_staff and not is_admin:
+            continue
         u_leads = db.query(Lead).filter(Lead.assigned_to_id == u.id).count()
         u_calls_q = db.query(CallRequest).filter(CallRequest.staff_id == u.id, CallRequest.requested_at >= today_start)
         u_calls = u_calls_q.count()
+        u_total_calls = db.query(CallRequest).filter(CallRequest.staff_id == u.id).count()
+        u_online = manager.is_user_online(u.id)
+        # Only include ADMIN in Advisor Performance when they actually have calls, leads, or an active paired device
+        if is_admin and not (u_calls > 0 or u_total_calls > 0 or u_online):
+            continue
         u_talk_sec = (
             db.query(func.coalesce(func.sum(CallRequest.duration_seconds), 0))
             .filter(CallRequest.staff_id == u.id, CallRequest.requested_at >= today_start)
             .scalar()
         ) or 0
         u_pending_fu = db.query(FollowUp).filter(FollowUp.assigned_to_id == u.id, FollowUp.is_completed == False).count()
-        u_converted = db.query(Lead).filter(Lead.assigned_to_id == u.id, Lead.lead_status.in_(["Converted", "Success"])).count()
+        u_converted = db.query(Lead).filter(Lead.assigned_to_id == u.id, Lead.lead_status.in_(opened_statuses)).count()
         rows.append({
             "id": u.id,
             "full_name": u.full_name,
             "username": u.username,
+            "role": "ADMIN" if is_admin else "ADVISOR",
             "assigned_leads": u_leads,
             "calls_today": u_calls,
             "talk_time_seconds": int(u_talk_sec),
@@ -46,7 +58,7 @@ def _build_staff_activity(db: Session) -> list[dict]:
             "pending_followups": u_pending_fu,
             "converted_leads": u_converted,
             "last_activity": u.last_activity_at,
-            "device_online": manager.is_user_online(u.id),
+            "device_online": u_online,
             "is_active": u.is_active,
         })
     return rows

@@ -166,7 +166,14 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate }) => {
               {data.staff_activity.map((s: any) => (
                 <tr key={s.id} className="hover:bg-slate-50">
                   <td className="px-5 py-3">
-                    <div className="font-semibold text-slate-900">{s.full_name}</div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-semibold text-slate-900">{s.full_name}</span>
+                      {s.role === 'ADMIN' && (
+                        <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">
+                          ADMIN
+                        </span>
+                      )}
+                    </div>
                     <div className="text-[11px] text-slate-400">@{s.username}</div>
                   </td>
                   <td className="px-4 py-3 font-semibold text-slate-800">{s.calls_today}</td>
@@ -182,16 +189,21 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate }) => {
                     </span>
                   </td>
                   <td className="px-5 py-3 text-right">
-                    <button
-                      onClick={async () => {
-                        await switchToStaff(s.id);
-                        onNavigate?.('dashboard');
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold transition"
-                    >
-                      <LogIn className="w-3.5 h-3.5" />
-                      Open Advisor View
-                    </button>
+                    {s.role === 'ADMIN' ? (
+                      <span className="text-[11px] font-semibold text-slate-400">Current Admin</span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await switchToStaff(s.id);
+                          onNavigate?.('dashboard');
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold transition"
+                      >
+                        <LogIn className="w-3.5 h-3.5" />
+                        Open Advisor View
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}

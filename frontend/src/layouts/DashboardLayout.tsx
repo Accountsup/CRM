@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   LayoutDashboard, Users, UserPlus, PhoneCall, CalendarClock,
-  Flame, CheckCircle2, Settings, LogOut,
-  Menu, X, ShieldCheck, Smartphone, Contact, Bell, Award
+  Settings, LogOut, Menu, X, ShieldCheck, Smartphone, Contact, Bell, Award
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/api';
@@ -40,7 +39,7 @@ export const DashboardLayout: React.FC<Props> = ({
   useEffect(() => {
     if (!user) return;
     api.get('/api/settings/advisor-ui').then((res) => setUiConfig(res.data)).catch(() => {});
-  }, [user, activePage]);
+  }, [user?.id]);
 
   useEffect(() => {
     if (!user) return;
@@ -53,9 +52,9 @@ export const DashboardLayout: React.FC<Props> = ({
       }
     };
     loadCounts();
-    const timer = setInterval(loadCounts, 15000);
+    const timer = setInterval(loadCounts, 30000);
     return () => clearInterval(timer);
-  }, [user, activePage]);
+  }, [user?.id]);
 
   useEffect(() => {
     if (!user) return;
@@ -82,24 +81,24 @@ export const DashboardLayout: React.FC<Props> = ({
   }, [user, dismissedIds]);
 
   const adminNav = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, pill: '', countKey: '' },
-    { id: 'leads', label: 'All Leads', icon: Users, pill: 'bg-sky-50 text-sky-700 border border-sky-200', countKey: 'leads' },
-    { id: 'contacts', label: 'Contact List', icon: Contact, pill: '', countKey: 'contacts' },
-    { id: 'calls', label: 'Dialed Numbers', icon: PhoneCall, pill: '', countKey: 'calls' },
-    { id: 'unassigned', label: 'Unassigned', icon: UserPlus, pill: 'bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-sm', countKey: 'unassigned' },
-    { id: 'followups', label: 'Followups', icon: CalendarClock, pill: 'bg-gradient-to-r from-fuchsia-600 to-purple-600 text-white shadow-sm', countKey: 'followups' },
-    { id: 'account_opened', label: 'Account Opened', icon: Award, pill: 'bg-gradient-to-r from-emerald-600 to-lime-600 text-white shadow-sm', countKey: 'account_opened' },
-    { id: 'staff', label: 'Advisors & Devices', icon: ShieldCheck, pill: '', countKey: '' },
-    { id: 'settings', label: 'Settings & Backups', icon: Settings, pill: '', countKey: '' },
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, dot: '', badge: '', countKey: '' },
+    { id: 'leads', label: 'All Leads', icon: Users, dot: 'bg-sky-500', badge: 'bg-sky-100 text-sky-800', countKey: 'leads' },
+    { id: 'contacts', label: 'Contact List', icon: Contact, dot: 'bg-indigo-500', badge: 'bg-indigo-100 text-indigo-800', countKey: 'contacts' },
+    { id: 'calls', label: 'Dialed Numbers', icon: PhoneCall, dot: 'bg-slate-500', badge: 'bg-slate-200 text-slate-800', countKey: 'calls' },
+    { id: 'unassigned', label: 'Unassigned', icon: UserPlus, dot: 'bg-orange-500', badge: 'bg-orange-100 text-orange-800', countKey: 'unassigned' },
+    { id: 'followups', label: 'Follow-ups', icon: CalendarClock, dot: 'bg-purple-500', badge: 'bg-purple-100 text-purple-800', countKey: 'followups' },
+    { id: 'account_opened', label: 'Account Opened', icon: Award, dot: 'bg-emerald-500', badge: 'bg-emerald-100 text-emerald-800', countKey: 'account_opened' },
+    { id: 'staff', label: 'Advisors & Devices', icon: ShieldCheck, dot: '', badge: '', countKey: '' },
+    { id: 'settings', label: 'Settings & Backups', icon: Settings, dot: '', badge: '', countKey: '' },
   ];
 
   const staffNavAll = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, pill: '', countKey: '', perm: '' },
-    { id: 'leads', label: 'My Leads', icon: Users, pill: 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-sm', countKey: 'leads', perm: 'show_leads' },
-    { id: 'contacts', label: 'Contact List', icon: Contact, pill: '', countKey: 'contacts', perm: 'show_contacts' },
-    { id: 'calls', label: 'Dialed Numbers', icon: PhoneCall, pill: '', countKey: 'calls', perm: 'show_dialed' },
-    { id: 'followups', label: 'Followups', icon: CalendarClock, pill: 'bg-gradient-to-r from-fuchsia-600 to-purple-600 text-white shadow-sm', countKey: 'followups', perm: 'show_followups' },
-    { id: 'account_opened', label: 'Account Opened', icon: Award, pill: 'bg-gradient-to-r from-emerald-600 to-lime-600 text-white shadow-sm', countKey: 'account_opened', perm: 'show_account_opened' },
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, dot: '', badge: '', countKey: '', perm: '' },
+    { id: 'leads', label: 'My Leads', icon: Users, dot: 'bg-emerald-500', badge: 'bg-emerald-100 text-emerald-800', countKey: 'leads', perm: 'show_leads' },
+    { id: 'contacts', label: 'Contact List', icon: Contact, dot: 'bg-indigo-500', badge: 'bg-indigo-100 text-indigo-800', countKey: 'contacts', perm: 'show_contacts' },
+    { id: 'calls', label: 'Dialed Numbers', icon: PhoneCall, dot: 'bg-slate-500', badge: 'bg-slate-200 text-slate-800', countKey: 'calls', perm: 'show_dialed' },
+    { id: 'followups', label: 'Follow-ups', icon: CalendarClock, dot: 'bg-purple-500', badge: 'bg-purple-100 text-purple-800', countKey: 'followups', perm: 'show_followups' },
+    { id: 'account_opened', label: 'Account Opened', icon: Award, dot: 'bg-emerald-500', badge: 'bg-emerald-100 text-emerald-800', countKey: 'account_opened', perm: 'show_account_opened' },
   ];
   const staffNav = staffNavAll.filter((n) => !n.perm || uiConfig[n.perm] !== false);
 
@@ -107,55 +106,69 @@ export const DashboardLayout: React.FC<Props> = ({
 
   return (
     <div className="min-h-screen flex bg-slate-100">
-      {/* White Branded Sidebar */}
+      {/* Mobile Sidebar Backdrop */}
+      {sidebarOpen && (
+        <div
+          className="fixed inset-0 z-30 bg-black/30 lg:hidden"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+
+      {/* White Branded Sticky Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 w-60 bg-white border-r border-slate-200 text-slate-800 flex flex-col transition-transform duration-200 lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 w-60 bg-white border-r border-slate-200 text-slate-800 flex flex-col transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 shrink-0 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="px-3 py-2.5 border-b border-slate-200 flex items-center justify-between overflow-hidden">
-          <div className="flex-1 flex items-center justify-center overflow-hidden">
+        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex-1 flex items-center justify-center min-w-0">
             <img
               src="./motilal-oswal-logo.png"
               alt="Motilal Oswal"
-              className="h-14 w-auto object-contain scale-125"
+              className="max-h-12 w-auto object-contain"
             />
           </div>
-          <button onClick={() => setSidebarOpen(false)} className="lg:hidden text-slate-500 shrink-0">
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(false)}
+            className="lg:hidden p-1 rounded-lg hover:bg-slate-100 text-slate-500 shrink-0"
+            aria-label="Close menu"
+          >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <nav className="flex-1 px-3 py-4 space-y-2 overflow-y-auto">
+        <nav className="flex-1 px-3 py-3 space-y-1 overflow-y-auto">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activePage === item.id;
-            const hasColoredPill = Boolean(item.pill);
             return (
               <button
+                type="button"
                 key={item.id}
                 onClick={() => {
                   onNavigate(item.id);
                   setSidebarOpen(false);
                 }}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition ${
-                  hasColoredPill
-                    ? `${item.pill} ${active ? 'ring-2 ring-offset-1 ring-indigo-900' : 'opacity-95 hover:opacity-100'}`
-                    : active
-                    ? 'bg-indigo-50 text-indigo-900 border border-indigo-200'
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+                  active
+                    ? 'bg-indigo-950 text-white shadow-sm'
                     : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                 }`}
               >
-                <span className="flex items-center gap-2.5">
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span>{item.label}</span>
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-slate-500'}`} />
+                  <span className="truncate">{item.label}</span>
+                  {!active && item.dot && (counts[item.countKey] ?? 0) > 0 && (
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${item.dot}`} />
+                  )}
                 </span>
                 {item.countKey && (
                   <span
-                    className={`text-[10px] min-w-[22px] text-center px-1.5 py-0.5 rounded-full font-bold ${
-                      hasColoredPill && !item.pill.includes('bg-sky-50')
-                        ? 'bg-white/25 text-white'
-                        : 'bg-slate-200/80 text-slate-800'
+                    className={`text-[10px] min-w-[24px] text-center px-1.5 py-0.5 rounded-full font-bold shrink-0 ${
+                      active
+                        ? 'bg-white/20 text-white'
+                        : item.badge || 'bg-slate-100 text-slate-700'
                     }`}
                   >
                     {counts[item.countKey] ?? 0}
@@ -166,9 +179,9 @@ export const DashboardLayout: React.FC<Props> = ({
           })}
         </nav>
 
-        <div className="p-3.5 border-t border-slate-200 bg-slate-50">
+        <div className="p-3.5 border-t border-slate-200 bg-slate-50 shrink-0">
           <div className="text-xs font-bold text-slate-800 truncate">{user?.full_name}</div>
-          <div className="text-[11px] text-slate-500">
+          <div className="text-[11px] text-slate-500 truncate">
             {user?.role === 'STAFF' ? 'ADVISOR' : user?.role} • @{user?.username}
           </div>
         </div>
@@ -176,21 +189,24 @@ export const DashboardLayout: React.FC<Props> = ({
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="bg-white border-b border-slate-200 px-4 lg:px-6 py-2.5 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+        <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 px-4 lg:px-6 py-2.5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <button
+              type="button"
               onClick={() => setSidebarOpen(true)}
               className="lg:hidden p-1.5 rounded-lg hover:bg-slate-100"
+              aria-label="Open menu"
             >
               <Menu className="w-5 h-5 text-slate-700" />
             </button>
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-teal-300 bg-teal-50/70 text-teal-900 text-xs font-bold">
-              <CheckCircle2 className="w-3.5 h-3.5 text-teal-600" />
-              <span>{navItems.find((n) => n.id === activePage)?.label || 'Motilal Oswal CRM'}</span>
+            <div className="min-w-0">
+              <h1 className="text-sm sm:text-base font-bold text-slate-900 truncate">
+                {navItems.find((n) => n.id === activePage)?.label || 'MO CRM'}
+              </h1>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 shrink-0">
             <a
               href="./mo-crm.apk"
               download="MO-CRM.apk"
@@ -203,11 +219,12 @@ export const DashboardLayout: React.FC<Props> = ({
               <span className="hidden sm:inline">Download Mobile Application</span>
               <span className="sm:hidden">Download App</span>
             </a>
-            <div className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200 bg-slate-50 text-xs font-semibold text-indigo-950">
+            <span className="hidden md:inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500">
               <Smartphone className="w-3.5 h-3.5 text-indigo-700" />
-              <span>MO CRM</span>
-            </div>
+              MO CRM
+            </span>
             <button
+              type="button"
               onClick={logout}
               className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-rose-600 hover:bg-rose-700 text-xs font-semibold text-white shadow-sm transition"
             >
@@ -217,7 +234,7 @@ export const DashboardLayout: React.FC<Props> = ({
           </div>
         </header>
 
-        <main className="flex-1 p-4 lg:p-6 overflow-x-auto pb-24">
+        <main className="flex-1 p-4 lg:p-6 overflow-x-auto pb-28">
           {isImpersonating && (
             <div className="mb-4 bg-indigo-950 text-white rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow-sm">
               <div className="text-xs font-medium">

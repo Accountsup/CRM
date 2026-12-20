@@ -192,7 +192,7 @@ class MainActivity : AppCompatActivity() {
             layoutHome.visibility = View.VISIBLE
             tvStaffInfo.text = "${prefs.staffName ?: "Advisor"} (@${prefs.username ?: ""})"
             tvStatus.text = "Status: ${CallService.currentStatus}"
-            startCallService(reconnect = true)
+            startCallService(reconnect = CallService.currentStatus == "Disconnected")
             openWebCrm()
         } else {
             webViewCrm.visibility = View.GONE
@@ -325,7 +325,9 @@ class MainActivity : AppCompatActivity() {
                         while (cursor.moveToNext() && contactsArr.length() < 500) {
                             val name = if (nameIdx >= 0) cursor.getString(nameIdx)?.trim() ?: "" else ""
                             val num = if (numIdx >= 0) cursor.getString(numIdx)?.trim() ?: "" else ""
-                            if (name.isNotEmpty() && num.length >= 7 && seenPhones.add(num)) {
+                            val digits = num.replace(Regex("[^0-9]"), "")
+                            val normKey = if (digits.length >= 10) digits.takeLast(10) else digits
+                            if (name.isNotEmpty() && digits.length >= 7 && seenPhones.add(normKey)) {
                                 contactsArr.put(JSONObject().apply {
                                     put("name", name)
                                     put("phone", num)

@@ -85,11 +85,6 @@ export const AccountOpenedPage: React.FC<Props> = ({ onCallLead, onOpenContact }
     load();
   };
 
-  const formatWA = (mobile: string) => {
-    const d = mobile.replace(/\D/g, '');
-    return `https://wa.me/${d.length === 10 ? `91${d}` : d}`;
-  };
-
   return (
     <div className="space-y-4">
       {/* Sub-status Filter Tabs with Live Counts */}

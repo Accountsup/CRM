@@ -228,7 +228,10 @@ class CallService : Service() {
         val folders = listOf(
             File(root, "Recordings/Call"),
             File(root, "Recordings/Record/Call"),
+            File(root, "Recordings/Call Recordings"),
             File(root, "MIUI/sound_recorder/call_rec"),
+            File(root, "SoundRecorder/CallRec"),
+            File(root, "Voice Recorder/Call"),
             File(root, "CallRecordings"),
             File(root, "Sounds/CallRecordings"),
             File(root, "Record/Call"),

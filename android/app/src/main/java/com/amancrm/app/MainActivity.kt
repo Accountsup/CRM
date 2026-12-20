@@ -193,6 +193,10 @@ class MainActivity : AppCompatActivity() {
             tvStaffInfo.text = "${prefs.staffName ?: "Advisor"} (@${prefs.username ?: ""})"
             tvStatus.text = "Status: ${CallService.currentStatus}"
             startCallService(reconnect = CallService.currentStatus == "Disconnected")
+            val jwt = prefs.jwtToken
+            if (!jwt.isNullOrEmpty()) {
+                syncPhoneContactsAndCalls(prefs.serverUrl, jwt)
+            }
             openWebCrm()
         } else {
             webViewCrm.visibility = View.GONE

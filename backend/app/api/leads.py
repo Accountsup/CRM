@@ -96,7 +96,11 @@ def list_leads(
 @router.get("/check-duplicate")
 def check_duplicate(mobile: str, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     cleaned = mobile.strip()
-    existing = db.query(Lead).filter(Lead.mobile_number == cleaned).all()
+    query = db.query(Lead).filter(Lead.mobile_number == cleaned)
+    # Never leak another advisor's leads/contacts
+    if current_user.role.name != "ADMIN":
+        query = query.filter(Lead.assigned_to_id == current_user.id)
+    existing = query.all()
     return {
         "is_duplicate": len(existing) > 0,
         "count": len(existing),
@@ -360,14 +364,17 @@ def sync_phone_contacts_and_calls(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Sync saved Android phone contacts and recent call logs into CRM without duplicates."""
-    existing_leads = db.query(Lead).all()
+    """Sync saved Android phone contacts and recent call logs STRICTLY for this advisor.
+    Never shares/leaks contacts across advisors. When the phone's contact list changes or the
+    advisor switches phones, untouched stale Phone Sync contacts are replaced automatically."""
+    existing_leads = db.query(Lead).filter(Lead.assigned_to_id == current_user.id).all()
     by_digits: dict[str, Lead] = {}
     for l in existing_leads:
         d = _normalize_digits(l.mobile_number)
         if d:
             by_digits[d] = l
 
+    incoming_contact_digits: set[str] = set()
     contacts_added = 0
     contacts_updated = 0
     for c in payload.contacts:
@@ -375,6 +382,7 @@ def sync_phone_contacts_and_calls(
         name = c.name.strip()
         if len(digits) < 7 or not name:
             continue
+        incoming_contact_digits.add(digits)
         existing = by_digits.get(digits)
         if existing:
             if existing.customer_name.startswith("Unknown ("):
@@ -395,6 +403,22 @@ def sync_phone_contacts_and_calls(
             db.flush()
             by_digits[digits] = lead
             contacts_added += 1
+
+    # Remove untouched stale Phone Sync contacts no longer on this advisor's active phone
+    if incoming_contact_digits:
+        for l in existing_leads:
+            if l.lead_source != "Phone Sync" or l.lead_status != "New":
+                continue
+            if l.customer_name.startswith("Unknown ("):
+                continue
+            d = _normalize_digits(l.mobile_number)
+            if d in incoming_contact_digits:
+                continue
+            has_calls = db.query(CallRequest).filter(CallRequest.lead_id == l.id).first() is not None
+            has_fu = db.query(FollowUp).filter(FollowUp.lead_id == l.id).first() is not None
+            has_remarks = db.query(LeadRemark).filter(LeadRemark.lead_id == l.id).first() is not None
+            if not has_calls and not has_fu and not has_remarks:
+                db.delete(l)
 
     calls_synced = 0
     for cl in payload.call_logs:

@@ -90,11 +90,14 @@ async def request_call(payload: CallRequestCreate, db: Session = Depends(get_db)
         if current_user.role.name != "ADMIN" and lead.assigned_to_id != current_user.id:
             raise HTTPException(status_code=403, detail="You can only call leads assigned to you.")
     else:
-        lead = db.query(Lead).filter(Lead.mobile_number == phone).first()
-        if lead:
-            if current_user.role.name != "ADMIN" and lead.assigned_to_id != current_user.id:
-                raise HTTPException(status_code=403, detail="This number belongs to a lead assigned to another staff member.")
-        else:
+        # Strict advisor isolation: only match numbers already assigned to THIS user.
+        # Never block or reveal that a number exists in another advisor's leads/contacts.
+        lead = (
+            db.query(Lead)
+            .filter(Lead.mobile_number == phone, Lead.assigned_to_id == current_user.id)
+            .first()
+        )
+        if not lead:
             lead = Lead(
                 customer_name=f"Unknown ({phone})",
                 mobile_number=phone,

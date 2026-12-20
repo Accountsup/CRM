@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { Phone, UserPlus, X, Download } from 'lucide-react';
+import { Phone, UserPlus, X, Download, MessageCircle } from 'lucide-react';
 import { api, getApiBaseUrl } from '../services/api';
 import { CallHistoryItem, DiallerTarget } from '../types';
 import { useAuth } from '../contexts/AuthContext';
+import { sendWhatsAppSmart } from '../components/ContactDetailDrawer';
 
 interface Props {
   onCallLead?: (target: DiallerTarget) => void;
+  onOpenContact?: (leadId: number) => void;
 }
 
 function formatDuration(totalSeconds?: number): string {
@@ -16,7 +18,7 @@ function formatDuration(totalSeconds?: number): string {
   return `${hrs}:${mins}:${secs}`;
 }
 
-export const CallHistoryPage: React.FC<Props> = ({ onCallLead }) => {
+export const CallHistoryPage: React.FC<Props> = ({ onCallLead, onOpenContact }) => {
   const { token } = useAuth();
   const [calls, setCalls] = useState<CallHistoryItem[]>([]);
   const [saveTarget, setSaveTarget] = useState<CallHistoryItem | null>(null);
@@ -155,15 +157,19 @@ export const CallHistoryPage: React.FC<Props> = ({ onCallLead }) => {
                 const isUnknown = !c.customer_name || c.customer_name.startsWith('Unknown (');
                 return (
                   <tr key={c.id} className="hover:bg-slate-50">
-                    <td className="px-4 py-2.5">
-                      <div className="font-semibold text-slate-900">
+                    <td
+                      onClick={() => c.lead_id && onOpenContact?.(c.lead_id)}
+                      className={`px-4 py-2.5 ${c.lead_id ? 'cursor-pointer group' : ''}`}
+                      title="Click to view full details, schedule callback & send WhatsApp"
+                    >
+                      <div className="font-semibold text-indigo-950 group-hover:text-indigo-600 underline decoration-dotted">
                         {isUnknown ? (
                           <span className="text-amber-700">Unknown Number</span>
                         ) : (
                           c.customer_name
                         )}
                       </div>
-                      <div className="font-mono text-[11px] text-slate-500">{c.phone_number}</div>
+                      <div className="font-mono text-[11px] text-indigo-700 underline decoration-dotted">{c.phone_number}</div>
                     </td>
                     <td className="px-4 py-2.5">
                       <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-medium">
@@ -202,6 +208,25 @@ export const CallHistoryPage: React.FC<Props> = ({ onCallLead }) => {
                           + SAVE CONTACT
                         </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const name = isUnknown ? "Sir/Ma'am" : c.customer_name;
+                          const via = await sendWhatsAppSmart(
+                            c.phone_number,
+                            `Hello ${name}, greetings from Motilal Oswal!`,
+                            c.lead_id
+                          );
+                          if (via === 'phone') {
+                            alert('WhatsApp opened on your Android phone!');
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-green-50 hover:bg-green-100 text-green-700 border border-green-200 text-[11px] font-semibold"
+                        title="Send WhatsApp (Phone first, browser fallback)"
+                      >
+                        <MessageCircle className="w-3 h-3" />
+                        WA
+                      </button>
                       {onCallLead && (
                         <button
                           onClick={() =>

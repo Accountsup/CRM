@@ -2,15 +2,17 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { Phone, MessageCircle, Plus, Search, Award, X } from 'lucide-react';
 import { api } from '../services/api';
 import { Lead, DiallerTarget } from '../types';
+import { sendWhatsAppSmart } from '../components/ContactDetailDrawer';
 
 interface Props {
   onCallLead: (target: DiallerTarget) => void;
+  onOpenContact?: (leadId: number) => void;
 }
 
 const SUB_STATUSES = ['Working', 'Follow Up', 'Not Interested'] as const;
 const OPENED_STATUSES = new Set(['Account Opened', 'Converted', 'Success']);
 
-export const AccountOpenedPage: React.FC<Props> = ({ onCallLead }) => {
+export const AccountOpenedPage: React.FC<Props> = ({ onCallLead, onOpenContact }) => {
   const [accounts, setAccounts] = useState<Lead[]>([]);
   const [subFilter, setSubFilter] = useState<string>('All');
   const [search, setSearch] = useState('');
@@ -167,11 +169,19 @@ export const AccountOpenedPage: React.FC<Props> = ({ onCallLead }) => {
                       {a.client_code || 'Add Code'}
                     </button>
                   </td>
-                  <td className="px-4 py-2.5 font-semibold text-slate-900">
+                  <td
+                    onClick={() => onOpenContact?.(a.id)}
+                    className="px-4 py-2.5 font-semibold text-indigo-950 hover:text-indigo-600 cursor-pointer underline decoration-dotted"
+                  >
                     <div>{a.customer_name}</div>
                     {a.city && <div className="text-[11px] text-slate-400">{a.city}</div>}
                   </td>
-                  <td className="px-4 py-2.5 font-mono text-slate-700">{a.mobile_number}</td>
+                  <td
+                    onClick={() => onOpenContact?.(a.id)}
+                    className="px-4 py-2.5 font-mono text-indigo-800 hover:text-indigo-600 cursor-pointer underline decoration-dotted"
+                  >
+                    {a.mobile_number}
+                  </td>
                   <td className="px-4 py-2.5">
                     <select
                       value={a.account_sub_status || 'Working'}
@@ -194,15 +204,20 @@ export const AccountOpenedPage: React.FC<Props> = ({ onCallLead }) => {
                       <Phone className="w-3 h-3" />
                       Call
                     </button>
-                    <a
-                      href={formatWA(a.mobile_number)}
-                      target="_blank"
-                      rel="noreferrer"
+                    <button
+                      type="button"
+                      onClick={() =>
+                        sendWhatsAppSmart(
+                          a.mobile_number,
+                          `Hello ${a.customer_name}, greetings from Motilal Oswal!`,
+                          a.id
+                        )
+                      }
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-green-50 hover:bg-green-100 text-green-700 text-[11px] font-semibold"
                     >
                       <MessageCircle className="w-3 h-3" />
                       WA
-                    </a>
+                    </button>
                   </td>
                 </tr>
               ))}

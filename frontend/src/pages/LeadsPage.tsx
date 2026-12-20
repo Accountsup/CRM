@@ -5,6 +5,7 @@ import {
 import { api } from '../services/api';
 import { Lead, User, DiallerTarget } from '../types';
 import { useAuth } from '../contexts/AuthContext';
+import { sendWhatsAppSmart } from '../components/ContactDetailDrawer';
 
 interface Props {
   filterMode?: 'all' | 'unassigned' | 'hot' | 'contacts';
@@ -562,15 +563,21 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
                       Call
                     </button>
                     {canWhatsApp && (
-                      <a
-                        href={formatWhatsApp(lead.mobile_number)}
-                        target="_blank"
-                        rel="noreferrer"
+                      <button
+                        type="button"
+                        onClick={() =>
+                          sendWhatsAppSmart(
+                            lead.mobile_number,
+                            `Hello ${lead.customer_name && !lead.customer_name.startsWith('Unknown (') ? lead.customer_name : "Sir/Ma'am"}, greetings from Motilal Oswal!`,
+                            lead.id
+                          )
+                        }
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-green-50 hover:bg-green-100 text-green-700 text-[11px] font-semibold"
+                        title="Send WhatsApp (Phone first, browser fallback)"
                       >
                         <MessageCircle className="w-3 h-3" />
                         WA
-                      </a>
+                      </button>
                     )}
                     {canDelete && (
                       <button

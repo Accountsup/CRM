@@ -10,12 +10,14 @@ import { CallHistoryPage } from './pages/CallHistoryPage';
 import { StaffManagementPage } from './pages/StaffManagementPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { AccountOpenedPage } from './pages/AccountOpenedPage';
+import { ContactDetailDrawer } from './components/ContactDetailDrawer';
 import { DiallerTarget } from './types';
 
 const MainApp: React.FC = () => {
   const { user, loading } = useAuth();
   const [activePage, setActivePage] = useState('dashboard');
   const [diallerTarget, setDiallerTarget] = useState<DiallerTarget | null>(null);
+  const [activeContactId, setActiveContactId] = useState<number | null>(null);
 
   if (loading) {
     return (
@@ -45,9 +47,9 @@ const MainApp: React.FC = () => {
       case 'followups':
         return <FollowUpsPage onCallLead={setDiallerTarget} />;
       case 'calls':
-        return <CallHistoryPage onCallLead={setDiallerTarget} />;
+        return <CallHistoryPage onCallLead={setDiallerTarget} onOpenContact={setActiveContactId} />;
       case 'account_opened':
-        return <AccountOpenedPage onCallLead={setDiallerTarget} />;
+        return <AccountOpenedPage onCallLead={setDiallerTarget} onOpenContact={setActiveContactId} />;
       case 'staff':
         return user.role === 'ADMIN' ? <StaffManagementPage /> : <StaffDashboard onNavigate={setActivePage} />;
       case 'settings':
@@ -65,6 +67,11 @@ const MainApp: React.FC = () => {
       onClearDiallerTarget={() => setDiallerTarget(null)}
     >
       {renderPage()}
+      <ContactDetailDrawer
+        leadId={activeContactId}
+        onClose={() => setActiveContactId(null)}
+        onCallLead={setDiallerTarget}
+      />
     </DashboardLayout>
   );
 };

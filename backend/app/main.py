@@ -75,6 +75,8 @@ def on_startup():
             if not db.query(Role).filter(Role.name == role_name).first():
                 db.add(Role(name=role_name, description=desc))
         db.commit()
+        # Automatically merge any duplicate Phone Sync contacts on startup without losing history
+        leads.dedupe_phone_sync_for_db(db)
     finally:
         db.close()
 

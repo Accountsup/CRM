@@ -320,6 +320,73 @@ async def import_leads(file: UploadFile = File(...), request: Request = None, db
     return {"imported": imported}
 
 
+def dedupe_phone_sync_for_db(db: Session, user_id: Optional[int] = None) -> tuple[int, int]:
+    """Automatically merge & remove duplicate Phone Sync rows sharing (assigned_to_id, last_10_digits).
+    Re-links any calls, follow-ups, remarks, or assignments onto the surviving row so zero data is lost."""
+    query = db.query(Lead).filter(Lead.lead_source == "Phone Sync")
+    if user_id is not None:
+        query = query.filter(Lead.assigned_to_id == user_id)
+    rows = query.order_by(Lead.id.asc()).all()
+
+    groups: dict[tuple[int | None, str], list[Lead]] = {}
+    for l in rows:
+        d = _normalize_digits(l.mobile_number)
+        if len(d) < 7:
+            continue
+        groups.setdefault((l.assigned_to_id, d), []).append(l)
+
+    removed = 0
+    for items in groups.values():
+        if len(items) <= 1:
+            continue
+        # Prefer the record that already has activity or non-New status
+        keep = items[0]
+        for l in items:
+            has_activity = (
+                db.query(CallRequest).filter(CallRequest.lead_id == l.id).first() is not None
+                or db.query(FollowUp).filter(FollowUp.lead_id == l.id).first() is not None
+                or db.query(LeadRemark).filter(LeadRemark.lead_id == l.id).first() is not None
+                or l.lead_status != "New"
+            )
+            if has_activity:
+                keep = l
+                break
+
+        for dup in items:
+            if dup.id == keep.id:
+                continue
+            # Merge useful fields if missing on keep
+            if not keep.alternate_mobile and dup.alternate_mobile:
+                keep.alternate_mobile = dup.alternate_mobile
+            if not keep.email and dup.email:
+                keep.email = dup.email
+            if not keep.city and dup.city:
+                keep.city = dup.city
+            if keep.customer_name.startswith("Unknown (") and not dup.customer_name.startswith("Unknown ("):
+                keep.customer_name = dup.customer_name
+
+            # Re-link all child records onto keep so zero history is ever lost
+            db.query(CallRequest).filter(CallRequest.lead_id == dup.id).update({CallRequest.lead_id: keep.id}, synchronize_session=False)
+            db.query(CallLog).filter(CallLog.lead_id == dup.id).update({CallLog.lead_id: keep.id}, synchronize_session=False)
+            db.query(FollowUp).filter(FollowUp.lead_id == dup.id).update({FollowUp.lead_id: keep.id}, synchronize_session=False)
+            db.query(LeadRemark).filter(LeadRemark.lead_id == dup.id).update({LeadRemark.lead_id: keep.id}, synchronize_session=False)
+            db.query(LeadAssignment).filter(LeadAssignment.lead_id == dup.id).update({LeadAssignment.lead_id: keep.id}, synchronize_session=False)
+
+            db.delete(dup)
+            removed += 1
+
+    if removed:
+        db.commit()
+    return removed, len(groups)
+
+
+@router.post("/dedupe-contacts")
+def dedupe_phone_sync_contacts(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    """Admin manual trigger for merging duplicate Phone Sync rows."""
+    removed, unique_groups = dedupe_phone_sync_for_db(db)
+    return {"removed_duplicates": removed, "unique_groups": unique_groups}
+
+
 @router.get("/export/csv")
 def export_leads_csv(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
     leads = db.query(Lead).order_by(Lead.id.desc()).all()
@@ -472,6 +539,7 @@ def sync_phone_contacts_and_calls(
         calls_synced += 1
 
     db.commit()
+    dedupe_phone_sync_for_db(db, user_id=current_user.id)
     return {
         "contacts_added": contacts_added,
         "contacts_updated": contacts_updated,

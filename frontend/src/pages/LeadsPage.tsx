@@ -270,6 +270,26 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
     }
   };
 
+  const setQuickDrawerCallback = (preset: '1h' | 'tomorrow' | '2days') => {
+    const d = new Date();
+    if (preset === '1h') {
+      d.setHours(d.getHours() + 1);
+    } else if (preset === 'tomorrow') {
+      d.setDate(d.getDate() + 1);
+      d.setHours(11, 0, 0, 0);
+    } else {
+      d.setDate(d.getDate() + 2);
+      d.setHours(11, 0, 0, 0);
+    }
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    const hh = String(d.getHours()).padStart(2, '0');
+    const min = String(d.getMinutes()).padStart(2, '0');
+    setCbDate(`${yyyy}-${mm}-${dd}`);
+    setCbTime(`${hh}:${min}`);
+  };
+
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -682,9 +702,12 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
       {(detailData || detailLoading) && (
         <div className="fixed inset-0 z-50 bg-black/40 flex justify-end">
           <div className="w-full max-w-lg bg-white h-full shadow-2xl flex flex-col overflow-hidden">
-            <div className="bg-indigo-950 text-white px-5 py-4 flex items-center justify-between">
-              <div>
-                <h3 className="text-base font-bold">
+            <div className="bg-gradient-to-r from-indigo-950 via-slate-900 to-indigo-900 text-white px-5 py-4 flex items-center justify-between shrink-0">
+              <div className="min-w-0 pr-3">
+                <div className="text-[10px] uppercase tracking-wider text-indigo-300 font-semibold">
+                  Contact Profile
+                </div>
+                <h3 className="text-base font-bold truncate">
                   {detailData?.lead?.customer_name || 'Loading...'}
                 </h3>
                 <div className="text-xs text-indigo-200 font-mono">
@@ -782,66 +805,86 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
                   </div>
                 </div>
 
-                {/* Schedule Callback Card */}
-                <form onSubmit={handleScheduleCallback} className="border border-purple-200 rounded-xl overflow-hidden bg-purple-50/40">
-                  <div className="bg-gradient-to-r from-fuchsia-600 to-purple-600 text-white px-3.5 py-2 flex items-center justify-between">
+                {/* Schedule Callback Card (Digital UI matching Disposition) */}
+                <form onSubmit={handleScheduleCallback} className="border border-purple-200 rounded-xl overflow-hidden bg-purple-50/50 shadow-sm">
+                  <div className="bg-gradient-to-r from-fuchsia-600 to-purple-600 text-white px-3.5 py-2.5 flex items-center justify-between gap-2">
                     <span className="text-xs font-bold flex items-center gap-1.5">
-                      <Clock className="w-3.5 h-3.5" />
-                      Schedule Callback
+                      <Clock className="w-4 h-4" />
+                      Callback Date &amp; Time
                     </span>
-                    <span className="text-[10px] text-purple-100">Reminder 5 min before</span>
+                    <div className="flex gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setQuickDrawerCallback('1h')}
+                        className="text-[10px] px-2 py-0.5 rounded-full bg-white/20 hover:bg-white/30 font-semibold"
+                      >
+                        +1 Hr
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setQuickDrawerCallback('tomorrow')}
+                        className="text-[10px] px-2 py-0.5 rounded-full bg-white/20 hover:bg-white/30 font-semibold"
+                      >
+                        Tomorrow
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setQuickDrawerCallback('2days')}
+                        className="text-[10px] px-2 py-0.5 rounded-full bg-white/20 hover:bg-white/30 font-semibold"
+                      >
+                        +2 Days
+                      </button>
+                    </div>
                   </div>
-                  <div className="p-3 space-y-2.5">
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">Callback Date *</label>
+                  <div className="p-3.5 space-y-2.5">
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div className="bg-white border border-purple-200 rounded-xl px-3 py-2">
+                        <label className="block text-[10px] font-bold text-purple-700 uppercase mb-0.5">Callback Date *</label>
                         <input
                           type="date"
                           required
                           value={cbDate}
                           onChange={(e) => setCbDate(e.target.value)}
-                          className="w-full text-xs border border-purple-200 rounded-lg px-2.5 py-1.5 bg-white"
+                          className="w-full text-sm font-mono font-semibold text-slate-900 bg-transparent focus:outline-none"
                         />
                       </div>
-                      <div>
-                        <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">Callback Time *</label>
+                      <div className="bg-white border border-purple-200 rounded-xl px-3 py-2">
+                        <label className="block text-[10px] font-bold text-purple-700 uppercase mb-0.5">Callback Time *</label>
                         <input
                           type="time"
                           required
                           value={cbTime}
                           onChange={(e) => setCbTime(e.target.value)}
-                          className="w-full text-xs border border-purple-200 rounded-lg px-2.5 py-1.5 bg-white"
+                          className="w-full text-sm font-mono font-semibold text-slate-900 bg-transparent focus:outline-none"
                         />
                       </div>
                     </div>
-                    <div className="flex flex-wrap gap-1">
+                    <div className="flex flex-wrap gap-1.5">
                       {['Call back later', 'Discuss Demat opening', 'Share brochure', 'Confirm meeting'].map((r) => (
                         <button
                           key={r}
                           type="button"
                           onClick={() => setCbReason(r)}
-                          className="text-[10px] px-2 py-0.5 rounded-full bg-white border border-purple-200 text-purple-800 hover:bg-purple-100"
+                          className="text-[10px] px-2.5 py-0.5 rounded-full bg-white border border-purple-200 text-purple-800 hover:bg-purple-100 font-medium"
                         >
                           {r}
                         </button>
                       ))}
                     </div>
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={cbReason}
-                        onChange={(e) => setCbReason(e.target.value)}
-                        placeholder="Callback reason..."
-                        className="flex-1 text-xs border border-purple-200 rounded-lg px-2.5 py-1.5 bg-white"
-                      />
-                      <button
-                        type="submit"
-                        disabled={cbSaving}
-                        className="px-3.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold disabled:opacity-50"
-                      >
-                        {cbSaving ? 'Saving...' : 'Schedule'}
-                      </button>
-                    </div>
+                    <input
+                      type="text"
+                      value={cbReason}
+                      onChange={(e) => setCbReason(e.target.value)}
+                      placeholder="Callback reason..."
+                      className="w-full text-xs border border-purple-200 rounded-xl px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-purple-200"
+                    />
+                    <button
+                      type="submit"
+                      disabled={cbSaving}
+                      className="w-full py-2.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-purple-600 hover:from-fuchsia-500 hover:to-purple-500 text-white text-xs font-bold shadow-md transition disabled:opacity-50"
+                    >
+                      {cbSaving ? 'Scheduling...' : 'Schedule Callback'}
+                    </button>
                     {(detailData?.followups || []).filter((f: any) => !f.is_completed).length > 0 && (
                       <div className="pt-1 space-y-1">
                         {(detailData.followups || [])

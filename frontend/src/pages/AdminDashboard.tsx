@@ -3,7 +3,7 @@ import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell
 } from 'recharts';
-import { Users, UserCheck, UserMinus, PhoneCall, CalendarClock, AlertTriangle, Flame, CheckCircle2, UserPlus, Activity, Eye, X, Smartphone, Download, LogIn } from 'lucide-react';
+import { Users, UserCheck, UserMinus, PhoneCall, CalendarClock, AlertTriangle, CheckCircle2, UserPlus, Activity, Eye, X, Smartphone, Download, LogIn, TrendingUp, Clock } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -52,8 +52,9 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate }) => {
     { label: 'Calls Today', value: c.calls_today, icon: PhoneCall, color: 'text-indigo-600', target: 'calls' },
     { label: 'Follow-ups Today', value: c.followups_due_today, icon: CalendarClock, color: 'text-sky-600', target: 'followups' },
     { label: 'Overdue Follow-ups', value: c.overdue_followups, icon: AlertTriangle, color: 'text-rose-600', target: 'followups' },
-    { label: 'Hot Leads', value: c.hot_leads, icon: Flame, color: 'text-orange-600', target: 'hot' },
-    { label: 'Converted Leads', value: c.converted_leads, icon: CheckCircle2, color: 'text-emerald-700', target: 'leads' },
+    { label: 'Conversion Rate', value: `${c.conversion_rate ?? 0}%`, icon: TrendingUp, color: 'text-emerald-600', target: 'account_opened' },
+    { label: 'Avg. Call Duration', value: c.avg_call_duration_formatted || '00:00:00', icon: Clock, color: 'text-amber-600', target: 'calls' },
+    { label: 'Converted Leads', value: c.converted_leads, icon: CheckCircle2, color: 'text-emerald-700', target: 'account_opened' },
     { label: 'Active Advisors', value: c.active_staff, icon: Activity, color: 'text-navy-700', target: 'staff' },
   ];
 
@@ -80,9 +81,32 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate }) => {
         })}
       </div>
 
+      {/* Advanced Analytics: Weekly Call Volume (Rounded Bars) */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">MO CRM — Weekly Call Activity</h3>
+            <p className="text-[11px] text-slate-500">Total calls placed over the last 7 days</p>
+          </div>
+          <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+            Live Data
+          </span>
+        </div>
+        <div className="h-64">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={data.charts.daily_calls || []}>
+              <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#475569' }} axisLine={false} tickLine={false} />
+              <YAxis tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} allowDecimals={false} />
+              <Tooltip />
+              <Bar dataKey="calls" fill="#1d4ed8" name="Calls" radius={[10, 10, 6, 6]} maxBarSize={64} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+
       {/* Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
           <h3 className="text-sm font-semibold text-slate-800 mb-3">Advisor-wise Lead Allocation & Calls</h3>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
@@ -90,20 +114,20 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate }) => {
                 <XAxis dataKey="name" tick={{ fontSize: 11 }} />
                 <YAxis tick={{ fontSize: 11 }} />
                 <Tooltip />
-                <Bar dataKey="leads" fill="#0f213d" name="Assigned Leads" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="calls" fill="#059669" name="Calls Today" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="leads" fill="#0f213d" name="Assigned Leads" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="calls" fill="#059669" name="Calls Today" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-          <h3 className="text-sm font-semibold text-slate-800 mb-3">Lead Source Distribution</h3>
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <h3 className="text-sm font-semibold text-slate-800 mb-3">Call Disposition Breakdown</h3>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
-                  data={data.charts.lead_sources}
+                  data={(data.charts.dispositions || []).length > 0 ? data.charts.dispositions : data.charts.lead_sources}
                   dataKey="value"
                   nameKey="name"
                   cx="50%"
@@ -111,7 +135,7 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate }) => {
                   outerRadius={85}
                   label
                 >
-                  {data.charts.lead_sources.map((_: any, i: number) => (
+                  {((data.charts.dispositions || []).length > 0 ? data.charts.dispositions : data.charts.lead_sources).map((_: any, i: number) => (
                     <Cell key={i} fill={COLORS[i % COLORS.length]} />
                   ))}
                 </Pie>

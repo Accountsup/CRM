@@ -1,12 +1,12 @@
 import csv
 import io
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from app.database.session import get_db
-from app.models.models import Lead, FollowUp, CallRequest, User, Role
+from app.models.models import Lead, FollowUp, CallRequest, CallLog, User, Role
 from app.security.auth import get_current_user, require_admin
 from app.websocket.manager import manager
 
@@ -90,11 +90,33 @@ def admin_dashboard(db: Session = Depends(get_db), admin: User = Depends(require
     followups_due_today = db.query(FollowUp).filter(FollowUp.followup_date == today, FollowUp.is_completed == False).count()
     overdue_followups = db.query(FollowUp).filter(FollowUp.followup_date < today, FollowUp.is_completed == False).count()
     hot_leads = db.query(Lead).filter(Lead.lead_status == "Hot Lead").count()
-    converted_leads = db.query(Lead).filter(Lead.lead_status.in_(["Converted", "Success"])).count()
+    converted_leads = db.query(Lead).filter(Lead.lead_status.in_(["Account Opened", "Converted", "Success"])).count()
+    conversion_rate = round((converted_leads / total_leads) * 100, 1) if total_leads > 0 else 0.0
+
+    avg_dur = (
+        db.query(func.avg(CallRequest.duration_seconds))
+        .filter(CallRequest.duration_seconds > 0)
+        .scalar()
+    )
+    avg_call_duration_seconds = int(round(float(avg_dur))) if avg_dur else 0
+
+    # Weekly daily call volume (last 7 days)
+    daily_calls = []
+    for days_ago in range(6, -1, -1):
+        d = today - timedelta(days=days_ago)
+        d_start = datetime.combine(d, datetime.min.time()).replace(tzinfo=timezone.utc)
+        d_end = d_start + timedelta(days=1)
+        cnt = (
+            db.query(CallRequest)
+            .filter(CallRequest.requested_at >= d_start, CallRequest.requested_at < d_end)
+            .count()
+        )
+        daily_calls.append({"name": d.strftime("%a"), "date": d.isoformat(), "calls": cnt})
 
     # Charts
     source_rows = db.query(Lead.lead_source, func.count(Lead.id)).group_by(Lead.lead_source).all()
     status_rows = db.query(Lead.lead_status, func.count(Lead.id)).group_by(Lead.lead_status).all()
+    outcome_rows = db.query(CallLog.outcome, func.count(CallLog.id)).group_by(CallLog.outcome).all()
     staff_activity = _build_staff_activity(db)
     active_staff = sum(1 for s in staff_activity if s["is_active"])
 
@@ -110,8 +132,13 @@ def admin_dashboard(db: Session = Depends(get_db), admin: User = Depends(require
             "hot_leads": hot_leads,
             "converted_leads": converted_leads,
             "active_staff": active_staff,
+            "conversion_rate": conversion_rate,
+            "avg_call_duration_seconds": avg_call_duration_seconds,
+            "avg_call_duration_formatted": _fmt_hhmmss(avg_call_duration_seconds),
         },
         "charts": {
+            "daily_calls": daily_calls,
+            "dispositions": [{"name": r[0] or "Unknown", "value": r[1]} for r in outcome_rows],
             "lead_sources": [{"name": r[0], "value": r[1]} for r in source_rows],
             "lead_statuses": [{"name": r[0], "value": r[1]} for r in status_rows],
             "staff_allocation": [{"name": s["full_name"], "leads": s["assigned_leads"], "calls": s["calls_today"]} for s in staff_activity],

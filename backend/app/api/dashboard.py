@@ -188,7 +188,10 @@ def sidebar_counts(db: Session = Depends(get_db), current_user: User = Depends(g
         if l.lead_source == "Phone Sync" and not l.customer_name.startswith("Unknown (")
     )
     unassigned_count = sum(1 for l in all_leads if l.assigned_to_id is None)
-    followups_count = sum(1 for l in all_leads if l.lead_status in mid_journey_statuses)
+    fu_q = db.query(FollowUp).filter(FollowUp.is_completed == False)
+    if not is_admin:
+        fu_q = fu_q.filter(FollowUp.assigned_to_id == current_user.id)
+    followups_count = fu_q.count()
     hot_count = sum(1 for l in all_leads if l.lead_status == "Hot Lead")
     opened_count = sum(1 for l in all_leads if l.lead_status in opened_statuses)
     calls_count = call_q.count()

@@ -10,7 +10,8 @@ class WebSocketManager(
     private val prefs: SecurePrefs,
     private val onStatusChange: (String) -> Unit,
     private val onCallRequest: (requestId: String, callRequestId: Int, customerName: String, phoneNumber: String) -> Unit,
-    private val onEndCall: ((requestId: String) -> Unit)? = null
+    private val onEndCall: ((requestId: String) -> Unit)? = null,
+    private val onFollowupReminder: ((customerName: String, phoneNumber: String, date: String, time: String, remarks: String) -> Unit)? = null
 ) {
     private val client = OkHttpClient.Builder()
         .pingInterval(20, TimeUnit.SECONDS)
@@ -65,6 +66,13 @@ class WebSocketManager(
                     } else if (event == "END_CALL") {
                         val reqId = json.optString("request_id")
                         mainHandler.post { onEndCall?.invoke(reqId) }
+                    } else if (event == "FOLLOWUP_REMINDER") {
+                        val name = json.optString("customer_name")
+                        val phone = json.optString("phone_number")
+                        val date = json.optString("followup_date")
+                        val time = json.optString("followup_time")
+                        val remarks = json.optString("remarks")
+                        mainHandler.post { onFollowupReminder?.invoke(name, phone, date, time, remarks) }
                     }
                 } catch (_: Exception) {
                 }

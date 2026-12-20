@@ -29,6 +29,18 @@ export const DashboardLayout: React.FC<Props> = ({
   const [dueReminder, setDueReminder] = useState<any | null>(null);
   const [dismissedIds, setDismissedIds] = useState<number[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});
+  const [uiConfig, setUiConfig] = useState<any>({
+    show_leads: true,
+    show_contacts: true,
+    show_dialed: true,
+    show_followups: true,
+    show_account_opened: true,
+  });
+
+  useEffect(() => {
+    if (!user) return;
+    api.get('/api/settings/advisor-ui').then((res) => setUiConfig(res.data)).catch(() => {});
+  }, [user, activePage]);
 
   useEffect(() => {
     if (!user) return;
@@ -76,21 +88,20 @@ export const DashboardLayout: React.FC<Props> = ({
     { id: 'calls', label: 'Dialed Numbers', icon: PhoneCall, pill: '', countKey: 'calls' },
     { id: 'unassigned', label: 'Unassigned', icon: UserPlus, pill: 'bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-sm', countKey: 'unassigned' },
     { id: 'followups', label: 'Followups', icon: CalendarClock, pill: 'bg-gradient-to-r from-fuchsia-600 to-purple-600 text-white shadow-sm', countKey: 'followups' },
-    { id: 'hot', label: 'Hot Followups', icon: Flame, pill: 'bg-gradient-to-r from-rose-600 to-red-600 text-white shadow-sm', countKey: 'hot' },
     { id: 'account_opened', label: 'Account Opened', icon: Award, pill: 'bg-gradient-to-r from-emerald-600 to-lime-600 text-white shadow-sm', countKey: 'account_opened' },
     { id: 'staff', label: 'Advisors & Devices', icon: ShieldCheck, pill: '', countKey: '' },
     { id: 'settings', label: 'Settings & Backups', icon: Settings, pill: '', countKey: '' },
   ];
 
-  const staffNav = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, pill: '', countKey: '' },
-    { id: 'leads', label: 'My Leads', icon: Users, pill: 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-sm', countKey: 'leads' },
-    { id: 'contacts', label: 'Contact List', icon: Contact, pill: '', countKey: 'contacts' },
-    { id: 'calls', label: 'Dialed Numbers', icon: PhoneCall, pill: '', countKey: 'calls' },
-    { id: 'followups', label: 'Followups', icon: CalendarClock, pill: 'bg-gradient-to-r from-fuchsia-600 to-purple-600 text-white shadow-sm', countKey: 'followups' },
-    { id: 'hot', label: 'Hot Followups', icon: Flame, pill: 'bg-gradient-to-r from-rose-600 to-red-600 text-white shadow-sm', countKey: 'hot' },
-    { id: 'account_opened', label: 'Account Opened', icon: Award, pill: 'bg-gradient-to-r from-emerald-600 to-lime-600 text-white shadow-sm', countKey: 'account_opened' },
+  const staffNavAll = [
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, pill: '', countKey: '', perm: '' },
+    { id: 'leads', label: 'My Leads', icon: Users, pill: 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-sm', countKey: 'leads', perm: 'show_leads' },
+    { id: 'contacts', label: 'Contact List', icon: Contact, pill: '', countKey: 'contacts', perm: 'show_contacts' },
+    { id: 'calls', label: 'Dialed Numbers', icon: PhoneCall, pill: '', countKey: 'calls', perm: 'show_dialed' },
+    { id: 'followups', label: 'Followups', icon: CalendarClock, pill: 'bg-gradient-to-r from-fuchsia-600 to-purple-600 text-white shadow-sm', countKey: 'followups', perm: 'show_followups' },
+    { id: 'account_opened', label: 'Account Opened', icon: Award, pill: 'bg-gradient-to-r from-emerald-600 to-lime-600 text-white shadow-sm', countKey: 'account_opened', perm: 'show_account_opened' },
   ];
+  const staffNav = staffNavAll.filter((n) => !n.perm || uiConfig[n.perm] !== false);
 
   const navItems = user?.role === 'ADMIN' ? adminNav : staffNav;
 

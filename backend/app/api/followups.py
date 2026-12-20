@@ -50,16 +50,19 @@ def list_followups(
 
 
 @router.post("", status_code=201)
-def create_followup(payload: FollowUpCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+async def create_followup(payload: FollowUpCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    from app.websocket.manager import manager
+
     lead = db.query(Lead).filter(Lead.id == payload.lead_id).first()
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found.")
     if current_user.role.name != "ADMIN" and lead.assigned_to_id != current_user.id:
         raise HTTPException(status_code=403, detail="Not authorized for this lead.")
 
+    target_user_id = lead.assigned_to_id or current_user.id
     fu = FollowUp(
         lead_id=lead.id,
-        assigned_to_id=lead.assigned_to_id or current_user.id,
+        assigned_to_id=target_user_id,
         followup_date=payload.followup_date,
         followup_time=payload.followup_time,
         followup_type=payload.followup_type,
@@ -68,10 +71,21 @@ def create_followup(payload: FollowUpCreate, db: Session = Depends(get_db), curr
     )
     lead.next_followup_date = payload.followup_date
     lead.next_followup_time = payload.followup_time
+    if lead.lead_status in ("New", "Not Contacted", "Contacted"):
+        lead.lead_status = "Call Back"
     db.add(fu)
     db.commit()
     db.refresh(fu)
-    return {"id": fu.id, "message": "Follow-up scheduled."}
+
+    await manager.send_call_request(target_user_id, {
+        "event": "FOLLOWUP_REMINDER",
+        "customer_name": lead.customer_name,
+        "phone_number": lead.mobile_number,
+        "followup_date": payload.followup_date.isoformat(),
+        "followup_time": payload.followup_time.strftime("%H:%M") if payload.followup_time else "",
+        "remarks": payload.remarks or "Scheduled Callback",
+    })
+    return {"id": fu.id, "message": "Callback scheduled."}
 
 
 @router.patch("/{followup_id}")

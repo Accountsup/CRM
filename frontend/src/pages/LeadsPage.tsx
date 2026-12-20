@@ -41,6 +41,35 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
   const [editProduct, setEditProduct] = useState('');
   const [waMessage, setWaMessage] = useState('');
   const [noteText, setNoteText] = useState('');
+  const [cbDate, setCbDate] = useState('');
+  const [cbTime, setCbTime] = useState('');
+  const [cbReason, setCbReason] = useState('');
+  const [cbSaving, setCbSaving] = useState(false);
+  const [uiConfig, setUiConfig] = useState<any>({
+    show_filters: true,
+    mask_numbers: false,
+    allow_add_lead: true,
+    allow_whatsapp: true,
+    allow_export: false,
+    allow_delete: false,
+  });
+
+  useEffect(() => {
+    api.get('/api/settings/advisor-ui').then((res) => setUiConfig(res.data)).catch(() => {});
+  }, []);
+
+  const canSeeFilters = isAdmin || uiConfig.show_filters !== false;
+  const shouldMask = !isAdmin && uiConfig.mask_numbers === true;
+  const canAddLead = isAdmin || uiConfig.allow_add_lead !== false;
+  const canWhatsApp = isAdmin || uiConfig.allow_whatsapp !== false;
+  const canExport = isAdmin || uiConfig.allow_export === true;
+  const canDelete = isAdmin || uiConfig.allow_delete === true;
+
+  const displayPhone = (mobile: string) => {
+    if (!shouldMask) return mobile;
+    const digits = mobile.replace(/\D/g, '');
+    return digits.length >= 4 ? `XXXXXX${digits.slice(-4)}` : 'XXXXXX';
+  };
 
   const [form, setForm] = useState({
     customer_name: '',
@@ -219,6 +248,28 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
     await openLeadDetail(detailData.lead.id);
   };
 
+  const handleScheduleCallback = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detailData?.lead || !cbDate) return;
+    setCbSaving(true);
+    try {
+      await api.post('/api/followups', {
+        lead_id: detailData.lead.id,
+        followup_date: cbDate,
+        followup_time: cbTime || null,
+        followup_type: 'Phone Call',
+        remarks: cbReason.trim() || 'Scheduled Callback',
+      });
+      setCbDate('');
+      setCbTime('');
+      setCbReason('');
+      await openLeadDetail(detailData.lead.id);
+      loadLeads();
+    } finally {
+      setCbSaving(false);
+    }
+  };
+
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -249,25 +300,27 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
       {/* Toolbar */}
       <div className="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center gap-2 justify-between">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Live search name, mobile or city..."
-              className="pl-8 pr-8 py-1.5 text-xs border border-slate-300 rounded-lg w-64 focus:outline-none focus:ring-2 focus:ring-indigo-200"
-            />
-            {search && (
-              <button
-                onClick={() => setSearch('')}
-                className="absolute right-2 top-1.5 text-slate-400 hover:text-slate-700"
-                title="Clear search"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
+          {canSeeFilters && (
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Live search name, mobile or city..."
+                className="pl-8 pr-8 py-1.5 text-xs border border-slate-300 rounded-lg w-64 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+              />
+              {search && (
+                <button
+                  onClick={() => setSearch('')}
+                  className="absolute right-2 top-1.5 text-slate-400 hover:text-slate-700"
+                  title="Clear search"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
           {activeFilterCount > 0 && (
             <button
               onClick={() => {
@@ -288,28 +341,30 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
 
         <div className="flex items-center gap-2">
           {isAdmin && (
-            <>
-              <label className="cursor-pointer flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-xs font-semibold rounded-lg">
-                <Upload className="w-3.5 h-3.5" />
-                Import CSV/XLSX
-                <input type="file" accept=".csv,.xlsx" onChange={handleImport} className="hidden" />
-              </label>
-              <button
-                onClick={handleExport}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-xs font-semibold rounded-lg"
-              >
-                <Download className="w-3.5 h-3.5" />
-                Export
-              </button>
-            </>
+            <label className="cursor-pointer flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-xs font-semibold rounded-lg">
+              <Upload className="w-3.5 h-3.5" />
+              Import CSV/XLSX
+              <input type="file" accept=".csv,.xlsx" onChange={handleImport} className="hidden" />
+            </label>
           )}
-          <button
-            onClick={() => setShowAddModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-navy-900 hover:bg-navy-800 text-white text-xs font-semibold rounded-lg"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Add Lead
-          </button>
+          {canExport && (
+            <button
+              onClick={handleExport}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-xs font-semibold rounded-lg"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Export
+            </button>
+          )}
+          {canAddLead && (
+            <button
+              onClick={() => setShowAddModal(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-navy-900 hover:bg-navy-800 text-white text-xs font-semibold rounded-lg"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add Lead
+            </button>
+          )}
         </div>
       </div>
 
@@ -442,9 +497,9 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
                     className="px-3 py-2.5 font-mono text-indigo-800 hover:text-indigo-600 cursor-pointer"
                     title="Click to view full details, call history & WhatsApp chat"
                   >
-                    <div className="underline decoration-dotted">{lead.mobile_number}</div>
+                    <div className="underline decoration-dotted">{displayPhone(lead.mobile_number)}</div>
                     {lead.alternate_mobile && (
-                      <div className="text-[11px] text-slate-500">+ {lead.alternate_mobile}</div>
+                      <div className="text-[11px] text-slate-500">+ {displayPhone(lead.alternate_mobile)}</div>
                     )}
                   </td>
                   <td className="px-3 py-2.5">{lead.lead_source}</td>
@@ -483,16 +538,18 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
                       <Phone className="w-3 h-3" />
                       Call
                     </button>
-                    <a
-                      href={formatWhatsApp(lead.mobile_number)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-green-50 hover:bg-green-100 text-green-700 text-[11px] font-semibold"
-                    >
-                      <MessageCircle className="w-3 h-3" />
-                      WA
-                    </a>
-                    {isAdmin && (
+                    {canWhatsApp && (
+                      <a
+                        href={formatWhatsApp(lead.mobile_number)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-green-50 hover:bg-green-100 text-green-700 text-[11px] font-semibold"
+                      >
+                        <MessageCircle className="w-3 h-3" />
+                        WA
+                      </a>
+                    )}
+                    {canDelete && (
                       <button
                         onClick={() => handleDelete(lead.id)}
                         className="inline-flex items-center p-1 rounded text-rose-600 hover:bg-rose-50"
@@ -725,7 +782,86 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
                   </div>
                 </div>
 
+                {/* Schedule Callback Card */}
+                <form onSubmit={handleScheduleCallback} className="border border-purple-200 rounded-xl overflow-hidden bg-purple-50/40">
+                  <div className="bg-gradient-to-r from-fuchsia-600 to-purple-600 text-white px-3.5 py-2 flex items-center justify-between">
+                    <span className="text-xs font-bold flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5" />
+                      Schedule Callback
+                    </span>
+                    <span className="text-[10px] text-purple-100">Reminder 5 min before</span>
+                  </div>
+                  <div className="p-3 space-y-2.5">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">Callback Date *</label>
+                        <input
+                          type="date"
+                          required
+                          value={cbDate}
+                          onChange={(e) => setCbDate(e.target.value)}
+                          className="w-full text-xs border border-purple-200 rounded-lg px-2.5 py-1.5 bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">Callback Time *</label>
+                        <input
+                          type="time"
+                          required
+                          value={cbTime}
+                          onChange={(e) => setCbTime(e.target.value)}
+                          className="w-full text-xs border border-purple-200 rounded-lg px-2.5 py-1.5 bg-white"
+                        />
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {['Call back later', 'Discuss Demat opening', 'Share brochure', 'Confirm meeting'].map((r) => (
+                        <button
+                          key={r}
+                          type="button"
+                          onClick={() => setCbReason(r)}
+                          className="text-[10px] px-2 py-0.5 rounded-full bg-white border border-purple-200 text-purple-800 hover:bg-purple-100"
+                        >
+                          {r}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={cbReason}
+                        onChange={(e) => setCbReason(e.target.value)}
+                        placeholder="Callback reason..."
+                        className="flex-1 text-xs border border-purple-200 rounded-lg px-2.5 py-1.5 bg-white"
+                      />
+                      <button
+                        type="submit"
+                        disabled={cbSaving}
+                        className="px-3.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold disabled:opacity-50"
+                      >
+                        {cbSaving ? 'Saving...' : 'Schedule'}
+                      </button>
+                    </div>
+                    {(detailData?.followups || []).filter((f: any) => !f.is_completed).length > 0 && (
+                      <div className="pt-1 space-y-1">
+                        {(detailData.followups || [])
+                          .filter((f: any) => !f.is_completed)
+                          .slice(0, 3)
+                          .map((f: any) => (
+                            <div key={f.id} className="text-[11px] bg-white border border-purple-100 rounded-lg px-2.5 py-1 flex items-center justify-between">
+                              <span className="font-semibold text-purple-900">
+                                {f.followup_date} {f.followup_time ? `• ${String(f.followup_time).slice(0, 5)}` : ''}
+                              </span>
+                              <span className="text-slate-500 truncate ml-2">{f.remarks || 'Callback'}</span>
+                            </div>
+                          ))}
+                      </div>
+                    )}
+                  </div>
+                </form>
+
                 {/* WhatsApp Chat Panel */}
+                {canWhatsApp && (
                 <div className="border border-emerald-200 rounded-xl overflow-hidden">
                   <div className="bg-emerald-700 text-white px-3.5 py-2 flex items-center justify-between">
                     <span className="text-xs font-bold flex items-center gap-1.5">
@@ -787,6 +923,7 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
                     </form>
                   </div>
                 </div>
+                )}
 
                 {/* Last Call History */}
                 <div className="border border-slate-200 rounded-xl overflow-hidden">

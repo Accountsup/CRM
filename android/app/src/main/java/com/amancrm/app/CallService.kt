@@ -81,6 +81,17 @@ class CallService : Service() {
             },
             onEndCall = { _ ->
                 endActiveCall()
+            },
+            onFollowupReminder = { name, phone, date, time, remarks ->
+                val nm = getSystemService(NotificationManager::class.java)
+                val notif = NotificationCompat.Builder(this, CHANNEL_ID)
+                    .setContentTitle("Callback Scheduled: $name")
+                    .setContentText("$phone • $date ${time.ifEmpty { "" }} — $remarks")
+                    .setSmallIcon(android.R.drawable.ic_menu_call)
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setAutoCancel(true)
+                    .build()
+                nm.notify((System.currentTimeMillis() % 100000).toInt(), notif)
             }
         )
         registerCallStateObserver()

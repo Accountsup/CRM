@@ -31,6 +31,7 @@ class WebSocketManager(
         val token = prefs.deviceToken ?: return
         shouldReconnect = true
         val gen = connectionGen.incrementAndGet()
+        mainHandler.removeCallbacksAndMessages(null)
         val oldSocket = webSocket
         webSocket = null
         oldSocket?.close(1000, "Replaced by new connection")
@@ -49,6 +50,7 @@ class WebSocketManager(
                     return
                 }
                 mainHandler.post { onStatusChange("Connected") }
+                schedulePing(ws, gen)
             }
 
             override fun onMessage(ws: WebSocket, text: String) {
@@ -108,6 +110,18 @@ class WebSocketManager(
                 if (code != 4001) scheduleReconnect(gen)
             }
         })
+    }
+
+    private fun schedulePing(ws: WebSocket, gen: Long) {
+        mainHandler.postDelayed({
+            if (shouldReconnect && connectionGen.get() == gen && webSocket === ws) {
+                try {
+                    ws.send(JSONObject().apply { put("event", "PING") }.toString())
+                    schedulePing(ws, gen)
+                } catch (_: Exception) {
+                }
+            }
+        }, 25_000)
     }
 
     private fun scheduleReconnect(gen: Long) {

@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Phone, MessageCircle, X, Send, Clock, Save } from 'lucide-react';
+import { Phone, X, Send, Clock, Save } from 'lucide-react';
+import { WhatsAppIcon } from './WhatsAppIcon';
 import { api } from '../services/api';
 import { DiallerTarget } from '../types';
 import { CallbackDateTimePicker, CALLBACK_REASONS } from './CallbackDateTimePicker';
@@ -330,7 +331,7 @@ export const ContactDetailDrawer: React.FC<Props> = ({
             <div className="border border-emerald-200 rounded-xl overflow-hidden">
               <div className="bg-emerald-700 text-white px-3.5 py-2 flex items-center justify-between">
                 <span className="text-xs font-bold flex items-center gap-1.5">
-                  <MessageCircle className="w-4 h-4" />
+                  <WhatsAppIcon className="w-4 h-4 text-[#25D366]" />
                   Send WhatsApp (Phone First → Browser Fallback)
                 </span>
               </div>

@@ -10,12 +10,13 @@ import { WhatsAppIcon } from '../components/WhatsAppIcon';
 
 interface Props {
   onCallLead: (target: DiallerTarget) => void;
+  onOpenContact?: (leadId: number) => void;
 }
 
 const TABS = ['today', 'upcoming', 'overdue', 'completed'] as const;
 type TabKey = (typeof TABS)[number];
 
-export const FollowUpsPage: React.FC<Props> = ({ onCallLead }) => {
+export const FollowUpsPage: React.FC<Props> = ({ onCallLead, onOpenContact }) => {
   const { user } = useAuth();
   const isAdmin = user?.role === 'ADMIN';
   const [filter, setFilter] = useState<TabKey>('today');
@@ -196,10 +197,18 @@ export const FollowUpsPage: React.FC<Props> = ({ onCallLead }) => {
               )}
               {!loading && filteredItems.map((f) => (
                 <tr key={f.id} className="hover:bg-slate-50">
-                  <td className="px-4 py-2.5 font-semibold text-slate-900 whitespace-nowrap">
+                  <td
+                    onClick={() => f.lead_id && onOpenContact?.(f.lead_id)}
+                    className={`px-4 py-2.5 font-semibold text-slate-900 whitespace-nowrap ${f.lead_id ? 'cursor-pointer hover:text-indigo-600 hover:underline' : ''}`}
+                    title="Click to open contact profile"
+                  >
                     {f.customer_name}
                   </td>
-                  <td className="px-4 py-2.5 font-mono text-slate-700 whitespace-nowrap">
+                  <td
+                    onClick={() => f.lead_id && onOpenContact?.(f.lead_id)}
+                    className={`px-4 py-2.5 font-mono text-slate-700 whitespace-nowrap ${f.lead_id ? 'cursor-pointer hover:text-indigo-700 hover:underline' : ''}`}
+                    title="Click to open contact profile"
+                  >
                     {formatPhone(f.mobile_number)}
                   </td>
                   <td className="px-4 py-2.5 whitespace-nowrap">

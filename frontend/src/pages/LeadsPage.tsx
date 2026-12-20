@@ -13,13 +13,14 @@ import { formatPhone } from '../utils/format';
 interface Props {
   filterMode?: 'all' | 'unassigned' | 'hot' | 'contacts';
   onCallLead: (target: DiallerTarget) => void;
+  onOpenContact?: (leadId: number) => void;
 }
 
 const SOURCES = ['Manual', 'WhatsApp', 'Website', 'Facebook', 'Instagram', 'Referral', 'Campaign', 'Other'];
 const STATUSES = ['New', 'Not Contacted', 'Contacted', 'Interested', 'Follow-up Required', 'Hot Lead', 'Not Interested', 'Account Opened', 'Converted', 'Onboarding', 'Success', 'Lost'];
 const PRIORITIES = ['Low', 'Medium', 'High', 'Urgent'];
 
-export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) => {
+export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onOpenContact }) => {
   const { user } = useAuth();
   const isAdmin = user?.role === 'ADMIN';
 
@@ -524,7 +525,7 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
                     </td>
                   )}
                   <td
-                    onClick={() => openLeadDetail(lead.id)}
+                    onClick={() => (onOpenContact ? onOpenContact(lead.id) : openLeadDetail(lead.id))}
                     className="px-3 py-2.5 cursor-pointer group"
                     title="Click to view full details, call history & WhatsApp chat"
                   >
@@ -534,7 +535,7 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
                     {lead.city && <div className="text-[11px] text-slate-400">{lead.city}</div>}
                   </td>
                   <td
-                    onClick={() => openLeadDetail(lead.id)}
+                    onClick={() => (onOpenContact ? onOpenContact(lead.id) : openLeadDetail(lead.id))}
                     className="px-3 py-2.5 font-mono text-slate-700 hover:text-indigo-700 cursor-pointer whitespace-nowrap"
                     title="Click to view full details, call history & WhatsApp chat"
                   >

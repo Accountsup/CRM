@@ -45,7 +45,7 @@ export const LoginPage: React.FC = () => {
   return (
     <div className="min-h-screen bg-navy-900 flex items-center justify-center p-4 relative">
       <a
-        href="./app-debug.apk"
+        href="./mo-crm.apk"
         download="MO-CRM.apk"
         title="Download MO CRM Mobile Application (APK)"
         className="absolute top-4 right-4 flex items-center gap-2 px-3.5 py-2 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-xs font-semibold text-white shadow-lg transition whitespace-nowrap"

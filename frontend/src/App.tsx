@@ -37,15 +37,15 @@ const MainApp: React.FC = () => {
       case 'dashboard':
         return user.role === 'ADMIN' ? <AdminDashboard onNavigate={setActivePage} /> : <StaffDashboard onNavigate={setActivePage} />;
       case 'leads':
-        return <LeadsPage filterMode="all" onCallLead={setDiallerTarget} />;
+        return <LeadsPage filterMode="all" onCallLead={setDiallerTarget} onOpenContact={setActiveContactId} />;
       case 'contacts':
-        return <LeadsPage filterMode="contacts" onCallLead={setDiallerTarget} />;
+        return <LeadsPage filterMode="contacts" onCallLead={setDiallerTarget} onOpenContact={setActiveContactId} />;
       case 'unassigned':
-        return <LeadsPage filterMode="unassigned" onCallLead={setDiallerTarget} />;
+        return <LeadsPage filterMode="unassigned" onCallLead={setDiallerTarget} onOpenContact={setActiveContactId} />;
       case 'hot':
-        return <LeadsPage filterMode="hot" onCallLead={setDiallerTarget} />;
+        return <LeadsPage filterMode="hot" onCallLead={setDiallerTarget} onOpenContact={setActiveContactId} />;
       case 'followups':
-        return <FollowUpsPage onCallLead={setDiallerTarget} />;
+        return <FollowUpsPage onCallLead={setDiallerTarget} onOpenContact={setActiveContactId} />;
       case 'calls':
         return <CallHistoryPage onCallLead={setDiallerTarget} onOpenContact={setActiveContactId} />;
       case 'account_opened':

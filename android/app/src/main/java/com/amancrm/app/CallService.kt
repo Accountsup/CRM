@@ -98,7 +98,6 @@ class CallService : Service() {
             }
         )
         registerCallStateObserver()
-        wsManager.connect()
     }
 
     @Suppress("DEPRECATION")
@@ -159,9 +158,12 @@ class CallService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         registerCallStateObserver()
-        if (prefs.deviceToken != null && (currentStatus == "Disconnected" || intent?.action == "RECONNECT")) {
-            wsManager.disconnect()
-            wsManager.connect()
+        if (prefs.deviceToken != null) {
+            val shouldForce = intent?.action == "FORCE_RECONNECT"
+            val notAlive = currentStatus == "Disconnected"
+            if (shouldForce || notAlive) {
+                wsManager.connect()
+            }
         }
         return START_STICKY
     }

@@ -192,7 +192,7 @@ export const DashboardLayout: React.FC<Props> = ({
 
           <div className="flex items-center gap-2.5">
             <a
-              href="./mo-crm.apk"
+              href="./app-debug.apk"
               download="MO-CRM.apk"
               title="Download MO CRM Android App (APK)"
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-xs font-semibold text-white shadow-sm transition"

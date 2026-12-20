@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { Phone, MessageCircle, X, Send, Clock, Save } from 'lucide-react';
 import { api } from '../services/api';
 import { DiallerTarget } from '../types';
+import { CallbackDateTimePicker, CALLBACK_REASONS } from './CallbackDateTimePicker';
 
 interface Props {
   leadId: number | null;
@@ -284,35 +285,25 @@ export const ContactDetailDrawer: React.FC<Props> = ({
                 </div>
               </div>
               <div className="p-3.5 space-y-2.5">
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div className="bg-white border border-purple-200 rounded-xl px-3 py-2">
-                    <label className="block text-[10px] font-bold text-purple-700 uppercase mb-0.5">Callback Date *</label>
-                    <input
-                      type="date"
-                      required
-                      value={cbDate}
-                      onChange={(e) => setCbDate(e.target.value)}
-                      className="w-full text-sm font-mono font-semibold text-slate-900 bg-transparent focus:outline-none"
-                    />
-                  </div>
-                  <div className="bg-white border border-purple-200 rounded-xl px-3 py-2">
-                    <label className="block text-[10px] font-bold text-purple-700 uppercase mb-0.5">Callback Time *</label>
-                    <input
-                      type="time"
-                      required
-                      value={cbTime}
-                      onChange={(e) => setCbTime(e.target.value)}
-                      className="w-full text-sm font-mono font-semibold text-slate-900 bg-transparent focus:outline-none"
-                    />
-                  </div>
-                </div>
+                <CallbackDateTimePicker
+                  date={cbDate}
+                  time={cbTime}
+                  onChange={(d, t) => {
+                    setCbDate(d);
+                    setCbTime(t);
+                  }}
+                />
                 <div className="flex flex-wrap gap-1.5">
-                  {['Call back later', 'Discuss Demat opening', 'Share brochure', 'Confirm meeting'].map((r) => (
+                  {CALLBACK_REASONS.map((r) => (
                     <button
                       key={r}
                       type="button"
                       onClick={() => setCbReason(r)}
-                      className="text-[10px] px-2.5 py-0.5 rounded-full bg-white border border-purple-200 text-purple-800 hover:bg-purple-100 font-medium"
+                      className={`text-[10px] px-2.5 py-1 rounded-full border font-medium transition ${
+                        cbReason === r
+                          ? 'bg-purple-600 text-white border-purple-600'
+                          : 'bg-white border-purple-200 text-purple-800 hover:bg-purple-100'
+                      }`}
                     >
                       {r}
                     </button>
@@ -335,35 +326,17 @@ export const ContactDetailDrawer: React.FC<Props> = ({
               </div>
             </form>
 
-            {/* Phone-First WhatsApp Chat & Quick Send */}
+            {/* Phone-First WhatsApp Quick Send (No unconfirmed history) */}
             <div className="border border-emerald-200 rounded-xl overflow-hidden">
               <div className="bg-emerald-700 text-white px-3.5 py-2 flex items-center justify-between">
                 <span className="text-xs font-bold flex items-center gap-1.5">
                   <MessageCircle className="w-4 h-4" />
-                  WhatsApp (Phone First → Browser Fallback)
+                  Send WhatsApp (Phone First → Browser Fallback)
                 </span>
               </div>
-              <div className="bg-emerald-50/40 p-3 max-h-40 overflow-y-auto space-y-2">
-                {(detailData?.remarks || []).filter((r: any) => r.remark?.startsWith('[WA]')).length === 0 ? (
-                  <div className="text-[11px] text-slate-400 text-center py-2">
-                    No WhatsApp messages logged yet.
-                  </div>
-                ) : (
-                  (detailData?.remarks || [])
-                    .filter((r: any) => r.remark?.startsWith('[WA]'))
-                    .map((r: any) => (
-                      <div key={r.id} className="ml-auto max-w-[85%] bg-emerald-100 border border-emerald-200 rounded-xl px-3 py-2 text-xs text-slate-800">
-                        <div>{r.remark.replace(/^\[WA\]\s*/, '')}</div>
-                        <div className="text-[10px] text-emerald-700 mt-0.5 text-right">
-                          {new Date(r.created_at).toLocaleString()}
-                        </div>
-                      </div>
-                    ))
-                )}
-              </div>
-              <div className="p-2.5 bg-white border-t border-emerald-100 space-y-2">
+              <div className="p-3 bg-white space-y-2.5">
                 {waStatus && (
-                  <div className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1">
+                  <div className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
                     {waStatus}
                   </div>
                 )}
@@ -377,9 +350,9 @@ export const ContactDetailDrawer: React.FC<Props> = ({
                       key={i}
                       type="button"
                       onClick={() => setWaMessage(tpl)}
-                      className="text-[10px] px-2 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200"
+                      className="text-[11px] px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 transition"
                     >
-                      {tpl.slice(0, 32)}...
+                      {tpl}
                     </button>
                   ))}
                 </div>
@@ -389,11 +362,11 @@ export const ContactDetailDrawer: React.FC<Props> = ({
                     value={waMessage}
                     onChange={(e) => setWaMessage(e.target.value)}
                     placeholder="Type WhatsApp message..."
-                    className="flex-1 text-xs border border-slate-300 rounded-lg px-2.5 py-1.5"
+                    className="flex-1 text-xs border border-slate-300 rounded-lg px-3 py-2"
                   />
                   <button
                     type="submit"
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
                   >
                     <Send className="w-3.5 h-3.5" />
                     Send

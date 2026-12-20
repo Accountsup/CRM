@@ -37,8 +37,6 @@ async def send_whatsapp_to_phone(
     current_user: User = Depends(get_current_user),
 ):
     """Send a pre-filled WhatsApp message intent to the user's paired Android phone."""
-    from app.models.models import LeadRemark
-
     digits = "".join(ch for ch in payload.phone_number if ch.isdigit())
     if len(digits) < 7:
         raise HTTPException(status_code=400, detail="Invalid phone number.")
@@ -46,13 +44,6 @@ async def send_whatsapp_to_phone(
     msg = payload.message.strip()
     if not msg:
         raise HTTPException(status_code=400, detail="Message cannot be empty.")
-
-    if payload.lead_id:
-        lead = db.query(Lead).filter(Lead.id == payload.lead_id).first()
-        if lead:
-            db.add(LeadRemark(lead_id=lead.id, user_id=current_user.id, remark=f"[WA] {msg}"))
-            lead.last_contact_date = datetime.now(timezone.utc)
-            db.commit()
 
     is_online = manager.is_user_online(current_user.id)
     if is_online:

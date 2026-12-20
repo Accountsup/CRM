@@ -3,6 +3,7 @@ import { Phone, PhoneOff, ChevronDown, ChevronUp, Delete, CheckCircle2, History,
 import { api } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import { DiallerTarget, CallHistoryItem } from '../types';
+import { CallbackDateTimePicker } from './CallbackDateTimePicker';
 
 interface Props {
   target: DiallerTarget | null;
@@ -775,29 +776,15 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
                     </button>
                   </div>
                 </div>
-                <div className="p-3 grid grid-cols-2 gap-2.5">
-                  <div className="bg-white border border-purple-200 rounded-xl px-3 py-2">
-                    <label className="block text-[10px] font-bold text-purple-700 uppercase mb-0.5">
-                      Callback Date
-                    </label>
-                    <input
-                      type="date"
-                      value={nextFollowupDate}
-                      onChange={(e) => setNextFollowupDate(e.target.value)}
-                      className="w-full text-sm font-mono font-semibold text-slate-900 bg-transparent focus:outline-none"
-                    />
-                  </div>
-                  <div className="bg-white border border-purple-200 rounded-xl px-3 py-2">
-                    <label className="block text-[10px] font-bold text-purple-700 uppercase mb-0.5">
-                      Callback Time
-                    </label>
-                    <input
-                      type="time"
-                      value={nextFollowupTime}
-                      onChange={(e) => setNextFollowupTime(e.target.value)}
-                      className="w-full text-sm font-mono font-semibold text-slate-900 bg-transparent focus:outline-none"
-                    />
-                  </div>
+                <div className="p-3">
+                  <CallbackDateTimePicker
+                    date={nextFollowupDate}
+                    time={nextFollowupTime}
+                    onChange={(d, t) => {
+                      setNextFollowupDate(d);
+                      setNextFollowupTime(t);
+                    }}
+                  />
                 </div>
               </div>
 

@@ -21,14 +21,24 @@
         android:layout_height="wrap_content"
         android:orientation="vertical">
 
+        <ImageView
+            android:layout_width="180dp"
+            android:layout_height="72dp"
+            android:src="@drawable/mo_logo"
+            android:scaleType="fitCenter"
+            android:layout_gravity="center_horizontal"
+            android:contentDescription="Motilal Oswal"
+            android:layout_marginBottom="8dp" />
+
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="MO CRM"
-            android:textSize="24sp"
+            android:textSize="22sp"
             android:textStyle="bold"
             android:textColor="#0A1628"
-            android:layout_marginBottom="4dp" />
+            android:layout_gravity="center_horizontal"
+            android:layout_marginBottom="2dp" />
 
         <TextView
             android:layout_width="wrap_content"
@@ -36,6 +46,7 @@
             android:text="Motilal Oswal Sales &amp; Calling CRM"
             android:textSize="13sp"
             android:textColor="#64748B"
+            android:layout_gravity="center_horizontal"
             android:layout_marginBottom="20dp" />
 
         <!-- Login & Pairing View -->

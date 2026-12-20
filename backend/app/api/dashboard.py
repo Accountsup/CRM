@@ -82,16 +82,32 @@ def admin_dashboard(db: Session = Depends(get_db), admin: User = Depends(require
     today = date.today()
     today_start = datetime.combine(today, datetime.min.time()).replace(tzinfo=timezone.utc)
 
-    total_leads = db.query(Lead).count()
-    unassigned_leads = db.query(Lead).filter(Lead.assigned_to_id.is_(None)).count()
-    assigned_leads = db.query(Lead).filter(Lead.assigned_to_id.isnot(None)).count()
-    leads_added_today = db.query(Lead).filter(Lead.created_at >= today_start).count()
+    opened_statuses = {"Account Opened", "Converted", "Success"}
+    all_leads_rows = db.query(Lead).all()
+
+    crm_leads = [
+        l for l in all_leads_rows
+        if l.lead_source not in ("Phone Sync", "Direct Dial") and l.lead_status not in opened_statuses
+    ]
+    total_leads = len(crm_leads)
+    contact_list_count = sum(
+        1 for l in all_leads_rows
+        if l.lead_source == "Phone Sync" and not l.customer_name.startswith("Unknown (")
+    )
+    unassigned_leads = sum(1 for l in all_leads_rows if l.assigned_to_id is None)
+    assigned_leads = sum(1 for l in crm_leads if l.assigned_to_id is not None)
+    leads_added_today = sum(
+        1 for l in crm_leads
+        if l.created_at and (l.created_at.replace(tzinfo=timezone.utc) if l.created_at.tzinfo is None else l.created_at) >= today_start
+    )
+    total_calls = db.query(CallRequest).count()
     calls_today = db.query(CallRequest).filter(CallRequest.requested_at >= today_start).count()
+    pending_callbacks = db.query(FollowUp).filter(FollowUp.is_completed == False).count()
     followups_due_today = db.query(FollowUp).filter(FollowUp.followup_date == today, FollowUp.is_completed == False).count()
     overdue_followups = db.query(FollowUp).filter(FollowUp.followup_date < today, FollowUp.is_completed == False).count()
-    hot_leads = db.query(Lead).filter(Lead.lead_status == "Hot Lead").count()
-    converted_leads = db.query(Lead).filter(Lead.lead_status.in_(["Account Opened", "Converted", "Success"])).count()
-    conversion_rate = round((converted_leads / total_leads) * 100, 1) if total_leads > 0 else 0.0
+    hot_leads = sum(1 for l in all_leads_rows if l.lead_status == "Hot Lead")
+    converted_leads = sum(1 for l in all_leads_rows if l.lead_status in opened_statuses)
+    conversion_rate = round((converted_leads / (total_leads + converted_leads)) * 100, 1) if (total_leads + converted_leads) > 0 else 0.0
 
     avg_dur = (
         db.query(func.avg(CallRequest.duration_seconds))
@@ -123,10 +139,13 @@ def admin_dashboard(db: Session = Depends(get_db), admin: User = Depends(require
     return {
         "cards": {
             "total_leads": total_leads,
+            "contact_list": contact_list_count,
+            "total_calls": total_calls,
             "unassigned_leads": unassigned_leads,
             "assigned_leads": assigned_leads,
             "leads_added_today": leads_added_today,
             "calls_today": calls_today,
+            "pending_callbacks": pending_callbacks,
             "followups_due_today": followups_due_today,
             "overdue_followups": overdue_followups,
             "hot_leads": hot_leads,

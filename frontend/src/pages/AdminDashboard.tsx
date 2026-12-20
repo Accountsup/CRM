@@ -1,13 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
-  PieChart, Pie, Cell
+  PieChart, Pie, Cell, Legend
 } from 'recharts';
-import { Users, UserCheck, UserMinus, PhoneCall, CalendarClock, AlertTriangle, CheckCircle2, UserPlus, Activity, Eye, X, Smartphone, Download, LogIn, TrendingUp, Clock } from 'lucide-react';
+import {
+  Users, Contact, PhoneCall, PhoneForwarded, CalendarClock,
+  Award, Clock, Activity, Download, LogIn
+} from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 
-const COLORS = ['#0f213d', '#059669', '#d97706', '#2563eb', '#dc2626', '#7c3aed'];
+const COLORS = ['#1d4ed8', '#059669', '#d97706', '#dc2626', '#7c3aed', '#0f213d', '#0891b2', '#db2777'];
 
 interface Props {
   onNavigate?: (page: string) => void;
@@ -17,12 +20,12 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate }) => {
   const { switchToStaff } = useAuth();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [staffDash, setStaffDash] = useState<any>(null);
 
-  const openStaffDashboard = async (staffId: number) => {
-    const res = await api.get(`/api/dashboard/staff/${staffId}`);
-    setStaffDash(res.data);
-  };
+  useEffect(() => {
+    api.get('/api/dashboard/admin')
+      .then((res) => setData(res.data))
+      .finally(() => setLoading(false));
+  }, []);
 
   const exportDailyReport = async () => {
     const res = await api.get('/api/dashboard/admin/report/csv', { responseType: 'blob' });
@@ -34,34 +37,83 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate }) => {
     window.URL.revokeObjectURL(url);
   };
 
-  useEffect(() => {
-    api.get('/api/dashboard/admin')
-      .then((res) => setData(res.data))
-      .finally(() => setLoading(false));
-  }, []);
-
-  if (loading) return <div className="text-sm text-slate-500 p-4">Loading dashboard...</div>;
-  if (!data) return <div className="text-sm text-rose-600 p-4">Failed to load dashboard.</div>;
+  if (loading) return <div className="text-sm text-slate-500 p-6">Loading dashboard...</div>;
+  if (!data) return <div className="text-sm text-rose-600 p-6">Failed to load dashboard.</div>;
 
   const c = data.cards;
   const cards = [
-    { label: 'Total Leads', value: c.total_leads, icon: Users, color: 'text-navy-800', target: 'leads' },
-    { label: 'Unassigned Leads', value: c.unassigned_leads, icon: UserMinus, color: 'text-amber-600', target: 'unassigned' },
-    { label: 'Assigned Leads', value: c.assigned_leads, icon: UserCheck, color: 'text-blue-600', target: 'leads' },
-    { label: 'Added Today', value: c.leads_added_today, icon: UserPlus, color: 'text-emerald-600', target: 'leads' },
-    { label: 'Calls Today', value: c.calls_today, icon: PhoneCall, color: 'text-indigo-600', target: 'calls' },
-    { label: 'Follow-ups Today', value: c.followups_due_today, icon: CalendarClock, color: 'text-sky-600', target: 'followups' },
-    { label: 'Overdue Follow-ups', value: c.overdue_followups, icon: AlertTriangle, color: 'text-rose-600', target: 'followups' },
-    { label: 'Conversion Rate', value: `${c.conversion_rate ?? 0}%`, icon: TrendingUp, color: 'text-emerald-600', target: 'account_opened' },
-    { label: 'Avg. Call Duration', value: c.avg_call_duration_formatted || '00:00:00', icon: Clock, color: 'text-amber-600', target: 'calls' },
-    { label: 'Converted Leads', value: c.converted_leads, icon: CheckCircle2, color: 'text-emerald-700', target: 'account_opened' },
-    { label: 'Active Advisors', value: c.active_staff, icon: Activity, color: 'text-navy-700', target: 'staff' },
+    {
+      label: 'All Leads',
+      value: c.total_leads,
+      sub: 'Assigned CRM leads',
+      icon: Users,
+      bg: 'bg-sky-50 text-sky-700',
+      target: 'leads',
+    },
+    {
+      label: 'Contact List',
+      value: c.contact_list ?? 0,
+      sub: 'Synced phone contacts',
+      icon: Contact,
+      bg: 'bg-indigo-50 text-indigo-700',
+      target: 'contacts',
+    },
+    {
+      label: 'Dialed Numbers',
+      value: c.total_calls ?? 0,
+      sub: 'Total call history',
+      icon: PhoneCall,
+      bg: 'bg-slate-100 text-slate-700',
+      target: 'calls',
+    },
+    {
+      label: 'Calls Today',
+      value: c.calls_today,
+      sub: 'Placed today',
+      icon: PhoneForwarded,
+      bg: 'bg-emerald-50 text-emerald-700',
+      target: 'calls',
+    },
+    {
+      label: 'Pending Callbacks',
+      value: c.pending_callbacks ?? c.followups_due_today ?? 0,
+      sub: 'Scheduled follow-ups',
+      icon: CalendarClock,
+      bg: 'bg-purple-50 text-purple-700',
+      target: 'followups',
+    },
+    {
+      label: 'Account Opened',
+      value: c.converted_leads,
+      sub: 'Active client codes',
+      icon: Award,
+      bg: 'bg-lime-50 text-emerald-700',
+      target: 'account_opened',
+    },
+    {
+      label: 'Avg. Call Duration',
+      value: c.avg_call_duration_formatted || '00:00:00',
+      sub: 'Connected calls avg',
+      icon: Clock,
+      bg: 'bg-amber-50 text-amber-700',
+      target: 'calls',
+    },
+    {
+      label: 'Active Advisors',
+      value: c.active_staff,
+      sub: 'Team members active',
+      icon: Activity,
+      bg: 'bg-rose-50 text-rose-700',
+      target: 'staff',
+    },
   ];
 
+  const dispositionData = data.charts.dispositions || [];
+
   return (
-    <div className="space-y-6">
-      {/* Summary Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+    <div className="space-y-5">
+      {/* Clean 2x4 KPI Grid — Exact Match With Sidebar Counts */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         {cards.map((card) => {
           const Icon = card.icon;
           return (
@@ -69,90 +121,106 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate }) => {
               type="button"
               key={card.label}
               onClick={() => onNavigate?.(card.target)}
-              className="text-left bg-white rounded-xl border border-slate-200 p-4 shadow-sm hover:shadow-md hover:border-indigo-300 transition cursor-pointer"
+              className="text-left bg-white rounded-2xl border border-slate-200 p-4 shadow-sm hover:shadow-md hover:border-indigo-300 transition flex items-start justify-between gap-2"
             >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-slate-500">{card.label}</span>
-                <Icon className={`w-4 h-4 ${card.color}`} />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-slate-500">{card.label}</div>
+                <div className="text-2xl font-bold text-slate-900 mt-1.5 tracking-tight">
+                  {card.value}
+                </div>
+                <div className="text-[11px] text-slate-400 mt-0.5 truncate">{card.sub}</div>
               </div>
-              <div className="text-2xl font-bold text-slate-900 mt-2">{card.value}</div>
+              <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${card.bg}`}>
+                <Icon className="w-4 h-4" />
+              </div>
             </button>
           );
         })}
       </div>
 
-      {/* Advanced Analytics: Weekly Call Volume (Rounded Bars) */}
+      {/* Weekly Call Activity */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
         <div className="flex items-center justify-between mb-4">
           <div>
-            <h3 className="text-sm font-bold text-slate-900">MO CRM — Weekly Call Activity</h3>
+            <h3 className="text-sm font-bold text-slate-900">Weekly Call Activity</h3>
             <p className="text-[11px] text-slate-500">Total calls placed over the last 7 days</p>
           </div>
           <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
-            Live Data
+            Live
           </span>
         </div>
-        <div className="h-64">
+        <div className="h-56">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={data.charts.daily_calls || []}>
               <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#475569' }} axisLine={false} tickLine={false} />
               <YAxis tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} allowDecimals={false} />
               <Tooltip />
-              <Bar dataKey="calls" fill="#1d4ed8" name="Calls" radius={[10, 10, 6, 6]} maxBarSize={64} />
+              <Bar dataKey="calls" fill="#1d4ed8" name="Calls" radius={[10, 10, 4, 4]} maxBarSize={60} />
             </BarChart>
           </ResponsiveContainer>
         </div>
       </div>
 
-      {/* Charts */}
+      {/* Charts Row */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-          <h3 className="text-sm font-semibold text-slate-800 mb-3">Advisor-wise Lead Allocation & Calls</h3>
+        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <h3 className="text-sm font-bold text-slate-900 mb-3">Advisor Activity Today</h3>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={data.charts.staff_allocation}>
-                <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-                <YAxis tick={{ fontSize: 11 }} />
+                <XAxis dataKey="name" tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: 11 }} axisLine={false} tickLine={false} allowDecimals={false} />
                 <Tooltip />
-                <Bar dataKey="leads" fill="#0f213d" name="Assigned Leads" radius={[6, 6, 0, 0]} />
-                <Bar dataKey="calls" fill="#059669" name="Calls Today" radius={[6, 6, 0, 0]} />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <Bar dataKey="calls" fill="#059669" name="Calls Today" radius={[6, 6, 0, 0]} maxBarSize={44} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-          <h3 className="text-sm font-semibold text-slate-800 mb-3">Call Disposition Breakdown</h3>
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={(data.charts.dispositions || []).length > 0 ? data.charts.dispositions : data.charts.lead_sources}
-                  dataKey="value"
-                  nameKey="name"
-                  cx="50%"
-                  cy="50%"
-                  outerRadius={85}
-                  label
-                >
-                  {((data.charts.dispositions || []).length > 0 ? data.charts.dispositions : data.charts.lead_sources).map((_: any, i: number) => (
-                    <Cell key={i} fill={COLORS[i % COLORS.length]} />
-                  ))}
-                </Pie>
-                <Tooltip />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
+        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <h3 className="text-sm font-bold text-slate-900 mb-3">Call Disposition Breakdown</h3>
+          {dispositionData.length === 0 ? (
+            <div className="h-64 flex items-center justify-center text-xs text-slate-400">
+              No call dispositions logged yet.
+            </div>
+          ) : (
+            <div className="h-64">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={dispositionData}
+                    dataKey="value"
+                    nameKey="name"
+                    cx="50%"
+                    cy="48%"
+                    innerRadius={48}
+                    outerRadius={80}
+                    paddingAngle={2}
+                  >
+                    {dispositionData.map((_: any, i: number) => (
+                      <Cell key={i} fill={COLORS[i % COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip />
+                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Staff Activity Table */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-slate-800">Advisor Activity & Device Status</h3>
+      {/* Advisor Activity Table */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">Advisor Performance &amp; Live Status</h3>
+            <p className="text-[11px] text-slate-500">Click Open Advisor View to inspect any advisor&apos;s full CRM</p>
+          </div>
           <button
             onClick={exportDailyReport}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-950 hover:bg-indigo-900 text-white text-xs font-semibold"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-950 hover:bg-indigo-900 text-white text-xs font-semibold transition"
           >
             <Download className="w-3.5 h-3.5" />
             Export Daily Report (CSV)
@@ -162,48 +230,41 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate }) => {
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
               <tr>
-                <th className="px-4 py-2.5 font-semibold">Employee Name</th>
-                <th className="px-4 py-2.5 font-semibold">Username</th>
-                <th className="px-4 py-2.5 font-semibold">Assigned Leads</th>
-                <th className="px-4 py-2.5 font-semibold">Calls Today</th>
-                <th className="px-4 py-2.5 font-semibold">Talk Time</th>
-                <th className="px-4 py-2.5 font-semibold">Pending Follow-ups</th>
-                <th className="px-4 py-2.5 font-semibold">Converted</th>
-                <th className="px-4 py-2.5 font-semibold">Android Device</th>
-                <th className="px-4 py-2.5 font-semibold text-right">Dashboard</th>
+                <th className="px-5 py-3 font-semibold">Advisor</th>
+                <th className="px-4 py-3 font-semibold">Calls Today</th>
+                <th className="px-4 py-3 font-semibold">Talk Time</th>
+                <th className="px-4 py-3 font-semibold">Callbacks</th>
+                <th className="px-4 py-3 font-semibold">Account Opened</th>
+                <th className="px-4 py-3 font-semibold">Device</th>
+                <th className="px-5 py-3 font-semibold text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {data.staff_activity.map((s: any) => (
                 <tr key={s.id} className="hover:bg-slate-50">
-                  <td className="px-4 py-2.5 font-medium text-slate-900">{s.full_name}</td>
-                  <td className="px-4 py-2.5 text-slate-500">@{s.username}</td>
-                  <td className="px-4 py-2.5 font-semibold">{s.assigned_leads}</td>
-                  <td className="px-4 py-2.5">{s.calls_today}</td>
-                  <td className="px-4 py-2.5 font-mono text-slate-700">{s.talk_time_formatted || '00:00:00'}</td>
-                  <td className="px-4 py-2.5">{s.pending_followups}</td>
-                  <td className="px-4 py-2.5 text-emerald-700 font-semibold">{s.converted_leads}</td>
-                  <td className="px-4 py-2.5">
-                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                  <td className="px-5 py-3">
+                    <div className="font-semibold text-slate-900">{s.full_name}</div>
+                    <div className="text-[11px] text-slate-400">@{s.username}</div>
+                  </td>
+                  <td className="px-4 py-3 font-semibold text-slate-800">{s.calls_today}</td>
+                  <td className="px-4 py-3 font-mono text-slate-700">{s.talk_time_formatted || '00:00:00'}</td>
+                  <td className="px-4 py-3 text-slate-700">{s.pending_followups}</td>
+                  <td className="px-4 py-3 text-emerald-700 font-bold">{s.converted_leads}</td>
+                  <td className="px-4 py-3">
+                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
                       s.device_online ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
                     }`}>
+                      <span className={`w-1.5 h-1.5 rounded-full ${s.device_online ? 'bg-emerald-500' : 'bg-slate-400'}`} />
                       {s.device_online ? 'Online' : 'Offline'}
                     </span>
                   </td>
-                  <td className="px-4 py-2.5 text-right space-x-1.5 whitespace-nowrap">
-                    <button
-                      onClick={() => openStaffDashboard(s.id)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      Summary
-                    </button>
+                  <td className="px-5 py-3 text-right">
                     <button
                       onClick={async () => {
                         await switchToStaff(s.id);
                         onNavigate?.('dashboard');
                       }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold transition"
                     >
                       <LogIn className="w-3.5 h-3.5" />
                       Open Advisor View
@@ -213,8 +274,8 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate }) => {
               ))}
               {data.staff_activity.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="px-4 py-6 text-center text-slate-400">
-                    No advisor accounts created yet. Go to Advisors & Devices to add advisors.
+                  <td colSpan={7} className="px-5 py-8 text-center text-slate-400">
+                    No advisor accounts created yet. Go to Advisors &amp; Devices to add advisors.
                   </td>
                 </tr>
               )}
@@ -222,53 +283,6 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate }) => {
           </table>
         </div>
       </div>
-
-      {/* Admin View Staff Dashboard Modal */}
-      {staffDash && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="bg-indigo-950 text-white px-5 py-3.5 flex items-center justify-between">
-              <div>
-                <div className="text-sm font-bold">{staffDash.staff?.full_name} — Advisor Dashboard</div>
-                <div className="text-[11px] text-indigo-200">@{staffDash.staff?.username}</div>
-              </div>
-              <button onClick={() => setStaffDash(null)} className="p-1 rounded hover:bg-white/10">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-5 space-y-4">
-              <div className="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl p-3">
-                <div className="flex items-center gap-2 text-xs font-semibold text-slate-700">
-                  <Smartphone className={`w-4 h-4 ${staffDash.device_online ? 'text-emerald-600' : 'text-slate-400'}`} />
-                  Android Calling Device
-                </div>
-                <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                  staffDash.device_online ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
-                }`}>
-                  {staffDash.device_online ? 'Connected' : 'Offline'}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {[
-                  { label: 'Total Leads', val: staffDash.cards.my_total_leads },
-                  { label: 'New Leads', val: staffDash.cards.new_leads },
-                  { label: 'Interested', val: staffDash.cards.interested_leads },
-                  { label: 'Hot Leads', val: staffDash.cards.hot_leads },
-                  { label: 'Follow-ups Today', val: staffDash.cards.followups_today },
-                  { label: 'Overdue', val: staffDash.cards.overdue_followups },
-                  { label: 'Calls Today', val: staffDash.cards.calls_today },
-                  { label: 'Converted', val: staffDash.cards.converted_leads },
-                ].map((item) => (
-                  <div key={item.label} className="bg-slate-50 border border-slate-200 rounded-xl p-3">
-                    <div className="text-[11px] text-slate-500">{item.label}</div>
-                    <div className="text-xl font-bold text-slate-900 mt-1">{item.val}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

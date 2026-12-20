@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Users, Sparkles, ThumbsUp, Flame, CalendarClock, AlertTriangle, PhoneCall, CheckCircle2, Smartphone } from 'lucide-react';
 import { api } from '../services/api';
+import { ActivityAnalytics } from '../components/ActivityAnalytics';
 
 interface Props {
   onNavigate?: (page: string) => void;
@@ -71,6 +72,9 @@ export const StaffDashboard: React.FC<Props> = ({ onNavigate }) => {
           );
         })}
       </div>
+
+      {/* Advisor's Own Interactive Call Activity & Disposition Breakdown */}
+      <ActivityAnalytics isAdmin={false} />
     </div>
   );
 };

@@ -251,3 +251,220 @@ def sidebar_counts(db: Session = Depends(get_db), current_user: User = Depends(g
         "hot": hot_count,
         "account_opened": opened_count,
     }
+
+
+def _parse_iso_date(val: str | None) -> date:
+    if not val:
+        return date.today()
+    try:
+        return date.fromisoformat(val)
+    except Exception:
+        return date.today()
+
+
+def _utc_bounds(start_d: date, end_d: date) -> tuple[datetime, datetime]:
+    """Return [start_dt, end_dt_exclusive) in UTC covering start_d..end_d inclusive."""
+    s = datetime.combine(start_d, datetime.min.time()).replace(tzinfo=timezone.utc)
+    e = datetime.combine(end_d + timedelta(days=1), datetime.min.time()).replace(tzinfo=timezone.utc)
+    return s, e
+
+
+@router.get("/activity")
+def get_activity_analytics(
+    mode: str = "week",
+    date_str: str | None = None,
+    step_hours: int = 1,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Interactive Month / Week (Mon-Sun) / Day (1h, 2h, 3h) call activity analytics.
+    Synced with Call Disposition Breakdown and Advisor-wise calls for the exact selected period.
+    Advisors strictly see only their own data.
+    """
+    import calendar
+
+    is_admin = current_user.role.name == "ADMIN"
+    anchor = _parse_iso_date(date_str)
+    mode = mode.lower() if mode in ("month", "week", "day") else "week"
+    step_hours = step_hours if step_hours in (1, 2, 3) else 1
+
+    buckets = []
+    if mode == "month":
+        last_day = calendar.monthrange(anchor.year, anchor.month)[1]
+        start_d = date(anchor.year, anchor.month, 1)
+        end_d = date(anchor.year, anchor.month, last_day)
+        label = start_d.strftime("%B %Y")
+
+        # Split month into Weeks (1-7, 8-14, 15-21, 22-28, 29-end)
+        week_num = 1
+        cur = 1
+        while cur <= last_day:
+            w_end = min(cur + 6, last_day)
+            ws = date(anchor.year, anchor.month, cur)
+            we = date(anchor.year, anchor.month, w_end)
+            ws_dt, we_dt = _utc_bounds(ws, we)
+            q = db.query(CallRequest).filter(CallRequest.requested_at >= ws_dt, CallRequest.requested_at < we_dt)
+            if not is_admin:
+                q = q.filter(CallRequest.staff_id == current_user.id)
+            buckets.append({
+                "name": f"Week {week_num}",
+                "range": f"{ws.strftime('%d %b')}–{we.strftime('%d %b')}",
+                "calls": q.count(),
+                "start_date": ws.isoformat(),
+                "end_date": we.isoformat(),
+                "drill_mode": "week",
+                "drill_date": ws.isoformat(),
+            })
+            cur += 7
+            week_num += 1
+    elif mode == "day":
+        start_d = anchor
+        end_d = anchor
+        label = anchor.strftime("%a, %d %b %Y")
+        s_dt, e_dt = _utc_bounds(start_d, end_d)
+        q = db.query(CallRequest).filter(CallRequest.requested_at >= s_dt, CallRequest.requested_at < e_dt)
+        if not is_admin:
+            q = q.filter(CallRequest.staff_id == current_user.id)
+        day_calls = q.all()
+        hour_counts: dict[int, int] = {}
+        for c in day_calls:
+            dt = c.requested_at
+            if dt:
+                h = dt.hour
+                b = (h // step_hours) * step_hours
+                hour_counts[b] = hour_counts.get(b, 0) + 1
+        for h in range(0, 24, step_hours):
+            if step_hours == 1:
+                slot_label = f"{h:02d}:00"
+            else:
+                slot_label = f"{h:02d}–{min(h + step_hours - 1, 23):02d}"
+            buckets.append({
+                "name": slot_label,
+                "calls": hour_counts.get(h, 0),
+                "start_date": anchor.isoformat(),
+                "end_date": anchor.isoformat(),
+            })
+    else:
+        # Week: Monday through Sunday
+        monday = anchor - timedelta(days=anchor.weekday())
+        sunday = monday + timedelta(days=6)
+        start_d = monday
+        end_d = sunday
+        label = f"{monday.strftime('%d %b')} – {sunday.strftime('%d %b %Y')}"
+        for i in range(7):
+            d = monday + timedelta(days=i)
+            ds_dt, de_dt = _utc_bounds(d, d)
+            q = db.query(CallRequest).filter(CallRequest.requested_at >= ds_dt, CallRequest.requested_at < de_dt)
+            if not is_admin:
+                q = q.filter(CallRequest.staff_id == current_user.id)
+            buckets.append({
+                "name": d.strftime("%a"),
+                "range": d.strftime("%d %b"),
+                "calls": q.count(),
+                "start_date": d.isoformat(),
+                "end_date": d.isoformat(),
+                "drill_mode": "day",
+                "drill_date": d.isoformat(),
+            })
+
+    s_dt, e_dt = _utc_bounds(start_d, end_d)
+    period_calls_q = db.query(CallRequest).filter(CallRequest.requested_at >= s_dt, CallRequest.requested_at < e_dt)
+    if not is_admin:
+        period_calls_q = period_calls_q.filter(CallRequest.staff_id == current_user.id)
+    total_calls = period_calls_q.count()
+
+    # Dispositions for this exact period
+    disp_q = (
+        db.query(CallLog.outcome, func.count(CallLog.id))
+        .join(CallRequest, CallLog.call_request_id == CallRequest.id)
+        .filter(CallRequest.requested_at >= s_dt, CallRequest.requested_at < e_dt)
+    )
+    if not is_admin:
+        disp_q = disp_q.filter(CallRequest.staff_id == current_user.id)
+    disp_rows = disp_q.group_by(CallLog.outcome).all()
+    dispositions = [{"name": r[0] or "Other", "value": r[1]} for r in disp_rows]
+
+    # Advisor-wise calls for this exact period (Admin only)
+    advisor_calls = []
+    if is_admin:
+        staff_role = db.query(Role).filter(Role.name == "STAFF").first()
+        staff_users = db.query(User).filter(User.role_id == staff_role.id).all() if staff_role else []
+        for u in staff_users:
+            u_cnt = (
+                db.query(CallRequest)
+                .filter(
+                    CallRequest.staff_id == u.id,
+                    CallRequest.requested_at >= s_dt,
+                    CallRequest.requested_at < e_dt,
+                )
+                .count()
+            )
+            u_talk = (
+                db.query(func.coalesce(func.sum(CallRequest.duration_seconds), 0))
+                .filter(
+                    CallRequest.staff_id == u.id,
+                    CallRequest.requested_at >= s_dt,
+                    CallRequest.requested_at < e_dt,
+                )
+                .scalar()
+            ) or 0
+            advisor_calls.append({
+                "id": u.id,
+                "name": u.full_name,
+                "calls": u_cnt,
+                "talk_time_formatted": _fmt_hhmmss(int(u_talk)),
+            })
+
+    return {
+        "mode": mode,
+        "label": label,
+        "anchor_date": anchor.isoformat(),
+        "start_date": start_d.isoformat(),
+        "end_date": end_d.isoformat(),
+        "step_hours": step_hours,
+        "total_calls": total_calls,
+        "buckets": buckets,
+        "dispositions": dispositions,
+        "advisor_calls": advisor_calls,
+    }
+
+
+@router.get("/activity/calls")
+def get_activity_calls(
+    start_date: str,
+    end_date: str,
+    outcome: str | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Drill-down list of calls for a selected period and optional disposition outcome."""
+    is_admin = current_user.role.name == "ADMIN"
+    sd = _parse_iso_date(start_date)
+    ed = _parse_iso_date(end_date)
+    s_dt, e_dt = _utc_bounds(sd, ed)
+
+    q = (
+        db.query(CallRequest)
+        .filter(CallRequest.requested_at >= s_dt, CallRequest.requested_at < e_dt)
+    )
+    if not is_admin:
+        q = q.filter(CallRequest.staff_id == current_user.id)
+    if outcome:
+        q = q.join(CallLog, CallLog.call_request_id == CallRequest.id).filter(CallLog.outcome == outcome)
+
+    rows = q.order_by(CallRequest.requested_at.desc()).limit(200).all()
+    users_by_id = {u.id: u.full_name for u in db.query(User).all()}
+    return [
+        {
+            "id": c.id,
+            "customer_name": c.lead.customer_name if c.lead else c.customer_name,
+            "phone_number": c.phone_number,
+            "advisor_name": users_by_id.get(c.staff_id, "-"),
+            "status": c.status,
+            "outcome": c.call_log.outcome if c.call_log else "-",
+            "remarks": c.call_log.remarks if c.call_log else "",
+            "duration_formatted": _fmt_hhmmss(c.duration_seconds),
+            "requested_at": c.requested_at,
+        }
+        for c in rows
+    ]

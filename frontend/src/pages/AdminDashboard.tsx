@@ -1,16 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import {
-  BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
-  PieChart, Pie, Cell, Legend
-} from 'recharts';
-import {
   Users, Contact, PhoneCall, PhoneForwarded, CalendarClock,
   Award, Clock, Activity, Download, LogIn
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
-
-const COLORS = ['#1d4ed8', '#059669', '#d97706', '#dc2626', '#7c3aed', '#0f213d', '#0891b2', '#db2777'];
+import { ActivityAnalytics } from '../components/ActivityAnalytics';
 
 interface Props {
   onNavigate?: (page: string) => void;
@@ -108,8 +103,6 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate }) => {
     },
   ];
 
-  const dispositionData = data.charts.dispositions || [];
-
   return (
     <div className="space-y-5">
       {/* Clean 2x4 KPI Grid — Exact Match With Sidebar Counts */}
@@ -138,78 +131,8 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate }) => {
         })}
       </div>
 
-      {/* Weekly Call Activity */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <h3 className="text-sm font-bold text-slate-900">Weekly Call Activity</h3>
-            <p className="text-[11px] text-slate-500">Total calls placed over the last 7 days</p>
-          </div>
-          <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
-            Live
-          </span>
-        </div>
-        <div className="h-56">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={data.charts.daily_calls || []}>
-              <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#475569' }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} allowDecimals={false} />
-              <Tooltip />
-              <Bar dataKey="calls" fill="#1d4ed8" name="Calls" radius={[10, 10, 4, 4]} maxBarSize={60} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
-
-      {/* Charts Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-          <h3 className="text-sm font-bold text-slate-900 mb-3">Advisor Activity Today</h3>
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data.charts.staff_allocation}>
-                <XAxis dataKey="name" tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 11 }} axisLine={false} tickLine={false} allowDecimals={false} />
-                <Tooltip />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
-                <Bar dataKey="calls" fill="#059669" name="Calls Today" radius={[6, 6, 0, 0]} maxBarSize={44} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-          <h3 className="text-sm font-bold text-slate-900 mb-3">Call Disposition Breakdown</h3>
-          {dispositionData.length === 0 ? (
-            <div className="h-64 flex items-center justify-center text-xs text-slate-400">
-              No call dispositions logged yet.
-            </div>
-          ) : (
-            <div className="h-64">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={dispositionData}
-                    dataKey="value"
-                    nameKey="name"
-                    cx="50%"
-                    cy="48%"
-                    innerRadius={48}
-                    outerRadius={80}
-                    paddingAngle={2}
-                  >
-                    {dispositionData.map((_: any, i: number) => (
-                      <Cell key={i} fill={COLORS[i % COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-        </div>
-      </div>
+      {/* Interactive Month / Week / Day Call Activity + Synced Charts */}
+      <ActivityAnalytics isAdmin={true} />
 
       {/* Advisor Activity Table */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">

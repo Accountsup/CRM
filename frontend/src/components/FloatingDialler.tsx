@@ -4,6 +4,7 @@ import { api } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import { DiallerTarget, CallHistoryItem } from '../types';
 import { CallbackDateTimePicker } from './CallbackDateTimePicker';
+import { WhatsAppModal, WhatsAppTarget } from './WhatsAppModal';
 
 interface Props {
   target: DiallerTarget | null;
@@ -56,6 +57,7 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
   const [saveCity, setSaveCity] = useState('');
   const [dispositionError, setDispositionError] = useState('');
   const [nextCallPrompt, setNextCallPrompt] = useState<{ leadId: number; name: string; phone: string } | null>(null);
+  const [waTarget, setWaTarget] = useState<WhatsAppTarget | null>(null);
 
   const [showHistory, setShowHistory] = useState(false);
   const [recentCalls, setRecentCalls] = useState<CallHistoryItem[]>([]);
@@ -617,6 +619,22 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
                   >
                     <Phone className="w-5 h-5" />
                   </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      phone.trim().length >= 7 &&
+                      setWaTarget({
+                        phoneNumber: phone.trim(),
+                        customerName: customerName || undefined,
+                        leadId: leadId || null,
+                      })
+                    }
+                    disabled={phone.trim().length < 7}
+                    title="Send WhatsApp Message"
+                    className="p-2.5 rounded-full bg-green-600 hover:bg-green-500 disabled:opacity-40 text-white transition shadow-md"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                  </button>
                 </>
               )}
             </div>
@@ -850,6 +868,7 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
           </div>
         </div>
       )}
+      <WhatsAppModal target={waTarget} onClose={() => setWaTarget(null)} />
     </>
   );
 };

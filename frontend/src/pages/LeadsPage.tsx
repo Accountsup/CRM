@@ -6,6 +6,7 @@ import { api } from '../services/api';
 import { Lead, User, DiallerTarget } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { sendWhatsAppSmart } from '../components/ContactDetailDrawer';
+import { WhatsAppModal, WhatsAppTarget } from '../components/WhatsAppModal';
 
 interface Props {
   filterMode?: 'all' | 'unassigned' | 'hot' | 'contacts';
@@ -46,6 +47,7 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
   const [cbTime, setCbTime] = useState('');
   const [cbReason, setCbReason] = useState('');
   const [cbSaving, setCbSaving] = useState(false);
+  const [waModalTarget, setWaModalTarget] = useState<WhatsAppTarget | null>(null);
   const [uiConfig, setUiConfig] = useState<any>({
     show_filters: true,
     mask_numbers: false,
@@ -566,11 +568,11 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
                       <button
                         type="button"
                         onClick={() =>
-                          sendWhatsAppSmart(
-                            lead.mobile_number,
-                            `Hello ${lead.customer_name && !lead.customer_name.startsWith('Unknown (') ? lead.customer_name : "Sir/Ma'am"}, greetings from Motilal Oswal!`,
-                            lead.id
-                          )
+                          setWaModalTarget({
+                            phoneNumber: lead.mobile_number,
+                            customerName: lead.customer_name,
+                            leadId: lead.id,
+                          })
                         }
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-green-50 hover:bg-green-100 text-green-700 text-[11px] font-semibold"
                         title="Send WhatsApp (Phone first, browser fallback)"
@@ -1037,6 +1039,7 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead }) =
           </div>
         </div>
       )}
+      <WhatsAppModal target={waModalTarget} onClose={() => setWaModalTarget(null)} />
     </div>
   );
 };

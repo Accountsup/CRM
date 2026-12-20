@@ -3,7 +3,7 @@ import { Phone, UserPlus, X, Download, MessageCircle } from 'lucide-react';
 import { api, getApiBaseUrl } from '../services/api';
 import { CallHistoryItem, DiallerTarget } from '../types';
 import { useAuth } from '../contexts/AuthContext';
-import { sendWhatsAppSmart } from '../components/ContactDetailDrawer';
+import { WhatsAppModal, WhatsAppTarget } from '../components/WhatsAppModal';
 
 interface Props {
   onCallLead?: (target: DiallerTarget) => void;
@@ -27,6 +27,7 @@ export const CallHistoryPage: React.FC<Props> = ({ onCallLead, onOpenContact }) 
   const [contactCompany, setContactCompany] = useState('');
   const [saveNotice, setSaveNotice] = useState('');
   const [saving, setSaving] = useState(false);
+  const [waModalTarget, setWaModalTarget] = useState<WhatsAppTarget | null>(null);
 
   const load = () => {
     api.get('/api/calls/history?limit=100').then((res) => setCalls(res.data));
@@ -210,17 +211,13 @@ export const CallHistoryPage: React.FC<Props> = ({ onCallLead, onOpenContact }) 
                       )}
                       <button
                         type="button"
-                        onClick={async () => {
-                          const name = isUnknown ? "Sir/Ma'am" : c.customer_name;
-                          const via = await sendWhatsAppSmart(
-                            c.phone_number,
-                            `Hello ${name}, greetings from Motilal Oswal!`,
-                            c.lead_id
-                          );
-                          if (via === 'phone') {
-                            alert('WhatsApp opened on your Android phone!');
-                          }
-                        }}
+                        onClick={() =>
+                          setWaModalTarget({
+                            phoneNumber: c.phone_number,
+                            customerName: c.customer_name,
+                            leadId: c.lead_id,
+                          })
+                        }
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-green-50 hover:bg-green-100 text-green-700 border border-green-200 text-[11px] font-semibold"
                         title="Send WhatsApp (Phone first, browser fallback)"
                       >
@@ -350,6 +347,7 @@ export const CallHistoryPage: React.FC<Props> = ({ onCallLead, onOpenContact }) 
           </div>
         </div>
       )}
+      <WhatsAppModal target={waModalTarget} onClose={() => setWaModalTarget(null)} />
     </div>
   );
 };

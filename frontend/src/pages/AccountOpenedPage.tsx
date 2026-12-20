@@ -2,7 +2,7 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { Phone, MessageCircle, Plus, Search, Award, X } from 'lucide-react';
 import { api } from '../services/api';
 import { Lead, DiallerTarget } from '../types';
-import { sendWhatsAppSmart } from '../components/ContactDetailDrawer';
+import { WhatsAppModal, WhatsAppTarget } from '../components/WhatsAppModal';
 
 interface Props {
   onCallLead: (target: DiallerTarget) => void;
@@ -17,6 +17,7 @@ export const AccountOpenedPage: React.FC<Props> = ({ onCallLead, onOpenContact }
   const [subFilter, setSubFilter] = useState<string>('All');
   const [search, setSearch] = useState('');
   const [showAdd, setShowAdd] = useState(false);
+  const [waModalTarget, setWaModalTarget] = useState<WhatsAppTarget | null>(null);
   const [form, setForm] = useState({
     client_code: '',
     customer_name: '',
@@ -207,11 +208,11 @@ export const AccountOpenedPage: React.FC<Props> = ({ onCallLead, onOpenContact }
                     <button
                       type="button"
                       onClick={() =>
-                        sendWhatsAppSmart(
-                          a.mobile_number,
-                          `Hello ${a.customer_name}, greetings from Motilal Oswal!`,
-                          a.id
-                        )
+                        setWaModalTarget({
+                          phoneNumber: a.mobile_number,
+                          customerName: a.customer_name,
+                          leadId: a.id,
+                        })
                       }
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-green-50 hover:bg-green-100 text-green-700 text-[11px] font-semibold"
                     >
@@ -306,6 +307,7 @@ export const AccountOpenedPage: React.FC<Props> = ({ onCallLead, onOpenContact }
           </form>
         </div>
       )}
+      <WhatsAppModal target={waModalTarget} onClose={() => setWaModalTarget(null)} />
     </div>
   );
 };

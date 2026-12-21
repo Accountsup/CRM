@@ -451,11 +451,11 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
       {/* Leads Table */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-visible">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 text-xs uppercase tracking-wider">
               <tr>
                 {isAdmin && (
-                  <th className="px-3 py-2.5 w-8">
+                  <th className="px-4 py-3.5 w-10">
                     <input
                       type="checkbox"
                       checked={filteredLeads.length > 0 && selectedIds.length === filteredLeads.length}
@@ -539,41 +539,41 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
                   )}
                   <td
                     onClick={() => (onOpenContact ? onOpenContact(lead.id) : openLeadDetail(lead.id))}
-                    className="px-3 py-2.5 cursor-pointer group"
+                    className="px-4 py-3.5 cursor-pointer group"
                     title="Click to view full details, call history & WhatsApp chat"
                   >
-                    <div className="font-semibold text-indigo-950 group-hover:text-indigo-600 group-hover:underline">
+                    <div className="font-semibold text-sm text-indigo-950 group-hover:text-indigo-600 group-hover:underline">
                       {lead.customer_name}
                     </div>
-                    {lead.city && <div className="text-[11px] text-slate-400">{lead.city}</div>}
+                    {lead.city && <div className="text-xs text-slate-400">{lead.city}</div>}
                   </td>
                   <td
                     onClick={() => (onOpenContact ? onOpenContact(lead.id) : openLeadDetail(lead.id))}
-                    className="px-3 py-2.5 font-mono text-slate-700 hover:text-indigo-700 cursor-pointer whitespace-nowrap"
+                    className="px-4 py-3.5 font-mono text-sm text-slate-700 hover:text-indigo-700 cursor-pointer whitespace-nowrap"
                     title="Click to view full details, call history & WhatsApp chat"
                   >
                     <div className="hover:underline">{displayPhone(lead.mobile_number)}</div>
                     {lead.alternate_mobile && (
-                      <div className="text-[11px] text-slate-500">+ {displayPhone(lead.alternate_mobile)}</div>
+                      <div className="text-xs text-slate-500">+ {displayPhone(lead.alternate_mobile)}</div>
                     )}
                   </td>
-                  {isAdmin && <td className="px-3 py-2.5 whitespace-nowrap">{lead.lead_source}</td>}
-                  <td className="px-3 py-2.5 whitespace-nowrap">
+                  {isAdmin && <td className="px-4 py-3.5 text-sm whitespace-nowrap">{lead.lead_source}</td>}
+                  <td className="px-4 py-3.5 whitespace-nowrap">
                     <select
                       value={lead.lead_status}
                       onChange={(e) => handleStatusChange(lead.id, e.target.value)}
-                      className="text-xs border border-slate-200 rounded-lg px-2 py-1 bg-white"
+                      className="text-sm border border-slate-300 rounded-lg px-3 py-1.5 bg-white font-medium text-slate-800"
                     >
                       {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
                     </select>
                   </td>
                   {isAdmin && filterMode !== 'unassigned' && (
-                    <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">
+                    <td className="px-4 py-3.5 text-sm text-slate-600 whitespace-nowrap">
                       {lead.assigned_to_name || <span className="text-amber-600 font-medium">Unassigned</span>}
                     </td>
                   )}
-                  <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                    <div className="inline-flex items-center gap-1.5">
+                  <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                    <div className="inline-flex items-center gap-2">
                       <button
                         type="button"
                         onClick={() =>
@@ -583,9 +583,9 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
                             phoneNumber: lead.mobile_number,
                           })
                         }
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm"
                       >
-                        <Phone className="w-3 h-3" />
+                        <Phone className="w-3.5 h-3.5" />
                         Call
                       </button>
                       {canWhatsApp && (
@@ -598,7 +598,7 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
                               leadId: lead.id,
                             })
                           }
-                          className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-[#25D366] hover:bg-[#1ebe57] text-white shadow-sm transition"
+                          className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[#25D366] hover:bg-[#1ebe57] text-white shadow-sm transition"
                           title="Send WhatsApp (Phone first, browser fallback)"
                         >
                           <WhatsAppIcon className="w-4 h-4" />
@@ -611,7 +611,7 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
                           className="inline-flex items-center p-1.5 ml-2 rounded-lg text-rose-600 hover:bg-rose-50"
                           title="Delete Lead"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       )}
                     </div>

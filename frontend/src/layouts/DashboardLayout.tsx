@@ -194,9 +194,6 @@ export const DashboardLayout: React.FC<Props> = ({
 
         <div className="p-3.5 border-t border-slate-200 bg-slate-50 shrink-0">
           <div className="text-xs font-bold text-slate-800 truncate">{user?.full_name}</div>
-          <div className="text-[11px] text-slate-500 truncate">
-            {user?.role === 'STAFF' ? 'ADVISOR' : user?.role} • @{user?.username}
-          </div>
         </div>
       </aside>
 
@@ -223,18 +220,14 @@ export const DashboardLayout: React.FC<Props> = ({
             <a
               href="./mo-crm.apk"
               download="MO-CRM.apk"
-              title="Download MO CRM Mobile Application (APK)"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-xs font-semibold text-white shadow-sm transition whitespace-nowrap"
+              title="Download MO CRM Mobile APK"
+              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-xs font-semibold text-white shadow-sm transition whitespace-nowrap"
             >
-              <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1.9 14.2H7.6c-.4 0-.7-.3-.7-.7s.3-.7.7-.7h1.3l3.1-5.4-1-1.7c-.2-.3-.1-.8.3-1 .3-.2.8-.1 1 .3l.7 1.2.7-1.2c.2-.3.6-.5 1-.3.3.2.5.6.3 1l-3.7 6.4h2.6c.4 0 .7.3.7.7s-.3.7-.7.7zm2.5 0c-.4 0-.7-.3-.7-.7s.3-.7.7-.7h.2c.4 0 .7.3.7.7s-.3.7-.7.7h-.2zm-.9-2.8-1.4-2.4c-.2-.3-.1-.8.3-1 .3-.2.8-.1 1 .3l1.4 2.4c.2.3.1.8-.3 1-.1.1-.2.1-.3.1-.3 0-.6-.1-.7-.4z" />
-              </svg>
-              <span className="hidden sm:inline">Download Mobile Application</span>
-              <span className="sm:hidden">Download App</span>
+              <Smartphone className="w-3.5 h-3.5 shrink-0" />
+              <span>Mobile APK</span>
             </a>
-            <span className="hidden md:inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500">
-              <Smartphone className="w-3.5 h-3.5 text-indigo-700" />
-              MO CRM
+            <span className="hidden md:inline-flex items-center px-3 py-1.5 rounded-full bg-slate-100 border border-slate-200 text-xs font-bold text-slate-800 whitespace-nowrap">
+              {user?.full_name}
             </span>
             <button
               type="button"

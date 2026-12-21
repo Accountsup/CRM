@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, Smartphone } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -47,13 +47,11 @@ export const LoginPage: React.FC = () => {
       <a
         href="./mo-crm.apk"
         download="MO-CRM.apk"
-        title="Download MO CRM Mobile Application (APK)"
-        className="absolute top-4 right-4 flex items-center gap-2 px-3.5 py-2 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-xs font-semibold text-white shadow-lg transition whitespace-nowrap"
+        title="Download MO CRM Mobile APK"
+        className="absolute top-4 right-4 flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-xs font-semibold text-white shadow-lg transition whitespace-nowrap"
       >
-        <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1.9 14.2H7.6c-.4 0-.7-.3-.7-.7s.3-.7.7-.7h1.3l3.1-5.4-1-1.7c-.2-.3-.1-.8.3-1 .3-.2.8-.1 1 .3l.7 1.2.7-1.2c.2-.3.6-.5 1-.3.3.2.5.6.3 1l-3.7 6.4h2.6c.4 0 .7.3.7.7s-.3.7-.7.7zm2.5 0c-.4 0-.7-.3-.7-.7s.3-.7.7-.7h.2c.4 0 .7.3.7.7s-.3.7-.7.7h-.2zm-.9-2.8-1.4-2.4c-.2-.3-.1-.8.3-1 .3-.2.8-.1 1 .3l1.4 2.4c.2.3.1.8-.3 1-.1.1-.2.1-.3.1-.3 0-.6-.1-.7-.4z" />
-        </svg>
-        <span>Download Mobile Application</span>
+        <Smartphone className="w-4 h-4 shrink-0" />
+        <span>Mobile APK</span>
       </a>
       <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-200">
         <div className="bg-white px-6 pt-7 pb-5 text-center border-b border-slate-100">

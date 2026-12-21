@@ -58,7 +58,7 @@ export const LoginPage: React.FC = () => {
       <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-200">
         <div className="bg-white px-6 pt-7 pb-5 text-center border-b border-slate-100">
           <img
-            src="./motilal-oswal-logo.png"
+            src="./motilal-oswal-logo.png?v=2"
             alt="Motilal Oswal"
             className="h-20 mx-auto mb-2 object-contain"
           />

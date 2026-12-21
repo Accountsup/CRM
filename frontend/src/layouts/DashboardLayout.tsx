@@ -136,7 +136,7 @@ export const DashboardLayout: React.FC<Props> = ({
         <div className="px-2 py-2 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
           <div className="flex-1 flex items-center justify-center min-w-0">
             <img
-              src="./motilal-oswal-logo.png"
+              src="./motilal-oswal-logo.png?v=2"
               alt="Motilal Oswal"
               className="w-full max-h-[82px] object-contain"
             />

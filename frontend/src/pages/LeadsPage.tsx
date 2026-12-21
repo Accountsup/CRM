@@ -466,12 +466,11 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
                 <th className="px-3 py-2.5 font-semibold">Customer</th>
                 <th className="px-3 py-2.5 font-semibold">Mobile</th>
                 {[
-                  { key: 'source' as const, label: 'Source', options: uniqueSources, selected: selectedSources, setter: setSelectedSources },
-                  { key: 'priority' as const, label: 'Priority', options: uniquePriorities, selected: selectedPriorities, setter: setSelectedPriorities },
+                  ...(isAdmin ? [{ key: 'source' as const, label: 'Source', options: uniqueSources, selected: selectedSources, setter: setSelectedSources }] : []),
                   { key: 'status' as const, label: 'Status', options: uniqueStatuses, selected: selectedStatuses, setter: setSelectedStatuses },
-                  ...(filterMode === 'unassigned'
-                    ? []
-                    : [{ key: 'assigned' as const, label: 'Assigned To', options: uniqueAssignees, selected: selectedAssignees, setter: setSelectedAssignees }]),
+                  ...(isAdmin && filterMode !== 'unassigned'
+                    ? [{ key: 'assigned' as const, label: 'Assigned To', options: uniqueAssignees, selected: selectedAssignees, setter: setSelectedAssignees }]
+                    : []),
                 ].map((col) => (
                   <th key={col.key} className="px-3 py-2.5 font-semibold relative">
                     <button
@@ -558,16 +557,7 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
                       <div className="text-[11px] text-slate-500">+ {displayPhone(lead.alternate_mobile)}</div>
                     )}
                   </td>
-                  <td className="px-3 py-2.5 whitespace-nowrap">{lead.lead_source}</td>
-                  <td className="px-3 py-2.5 whitespace-nowrap">
-                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
-                      lead.lead_priority === 'Urgent' || lead.lead_priority === 'High'
-                        ? 'bg-rose-50 text-rose-700'
-                        : 'bg-slate-100 text-slate-700'
-                    }`}>
-                      {lead.lead_priority}
-                    </span>
-                  </td>
+                  {isAdmin && <td className="px-3 py-2.5 whitespace-nowrap">{lead.lead_source}</td>}
                   <td className="px-3 py-2.5 whitespace-nowrap">
                     <select
                       value={lead.lead_status}
@@ -577,7 +567,7 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
                       {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
                     </select>
                   </td>
-                  {filterMode !== 'unassigned' && (
+                  {isAdmin && filterMode !== 'unassigned' && (
                     <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">
                       {lead.assigned_to_name || <span className="text-amber-600 font-medium">Unassigned</span>}
                     </td>
@@ -630,7 +620,7 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
               ))}
               {filteredLeads.length === 0 && (
                 <tr>
-                  <td colSpan={(isAdmin ? 8 : 7) - (filterMode === 'unassigned' ? 1 : 0)} className="px-4 py-10 text-center">
+                  <td colSpan={isAdmin ? (filterMode === 'unassigned' ? 6 : 7) : 4} className="px-4 py-10 text-center">
                     <Users className="w-8 h-8 text-slate-300 mx-auto mb-2" />
                     <div className="text-xs font-semibold text-slate-600">
                       {filterMode === 'unassigned'

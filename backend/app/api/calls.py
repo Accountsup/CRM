@@ -1,3 +1,5 @@
+import shutil
+import subprocess
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,6 +19,58 @@ from app.websocket.manager import manager
 router = APIRouter(prefix="/api/calls", tags=["Calling System"])
 RECORDINGS_DIR = BASE_DIR / "recordings"
 RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
+
+BROWSER_SAFE_AUDIO_TYPES = {
+    ".mp3": "audio/mpeg",
+    ".m4a": "audio/mp4",
+    ".mp4": "audio/mp4",
+    ".wav": "audio/wav",
+    ".ogg": "audio/ogg",
+    ".opus": "audio/ogg",
+    ".webm": "audio/webm",
+}
+MIME_FALLBACKS = {
+    **BROWSER_SAFE_AUDIO_TYPES,
+    ".amr": "audio/amr",
+    ".awb": "audio/amr-wb",
+    ".3gp": "audio/3gpp",
+    ".3gpp": "audio/3gpp",
+    ".aac": "audio/aac",
+}
+
+
+def _get_ffmpeg_exe() -> Optional[str]:
+    try:
+        import imageio_ffmpeg  # type: ignore
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return shutil.which("ffmpeg")
+
+
+def _convert_to_mp3_if_needed(src: Path) -> Path:
+    """Convert Android-only formats (.amr/.3gp/.aac/etc.) to browser-playable .mp3."""
+    ext = src.suffix.lower()
+    if ext in BROWSER_SAFE_AUDIO_TYPES:
+        return src
+    mp3_path = src.with_suffix(".mp3")
+    if mp3_path.is_file() and mp3_path.stat().st_size > 0:
+        return mp3_path
+    ffmpeg = _get_ffmpeg_exe()
+    if not ffmpeg:
+        return src
+    try:
+        subprocess.run(
+            [ffmpeg, "-y", "-i", str(src), "-vn", "-ar", "22050", "-ac", "1", "-b:a", "48k", str(mp3_path)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=True,
+            timeout=60,
+        )
+        if mp3_path.is_file() and mp3_path.stat().st_size > 0:
+            return mp3_path
+    except Exception:
+        pass
+    return src
 
 
 class RecordingStatusUpdate(BaseModel):
@@ -377,6 +431,15 @@ async def upload_recording(
     dest = RECORDINGS_DIR / safe_name
     dest.write_bytes(content)
 
+    # Convert non-browser-friendly formats (.amr/.3gp/.aac/etc.) to .mp3 automatically
+    playable = _convert_to_mp3_if_needed(dest)
+    if playable != dest and playable.is_file():
+        try:
+            dest.unlink(missing_ok=True)
+        except Exception:
+            pass
+        safe_name = playable.name
+
     log = db.query(CallLog).filter(CallLog.call_request_id == call_req.id).first()
     if not log:
         log = CallLog(
@@ -397,6 +460,7 @@ async def upload_recording(
 def get_recording(
     call_request_id: int,
     token: Optional[str] = Query(default=None),
+    download: int = Query(default=0),
     credentials: HTTPAuthorizationCredentials | None = Depends(security_scheme),
     db: Session = Depends(get_db),
 ):
@@ -418,4 +482,19 @@ def get_recording(
     target = (RECORDINGS_DIR / call_req.call_log.recording_filename).resolve()
     if not target.is_file():
         raise HTTPException(status_code=404, detail="Recording file missing.")
-    return FileResponse(target, filename=target.name)
+
+    # Convert already-uploaded .amr/.3gp/.aac files on-the-fly so Chrome/Edge can play them
+    if not download:
+        converted = _convert_to_mp3_if_needed(target)
+        if converted != target and converted.is_file():
+            call_req.call_log.recording_filename = converted.name
+            db.commit()
+            target = converted
+
+    media_type = MIME_FALLBACKS.get(target.suffix.lower(), "audio/mpeg")
+    return FileResponse(
+        target,
+        filename=target.name,
+        media_type=media_type,
+        content_disposition_type="attachment" if download else "inline",
+    )

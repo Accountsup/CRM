@@ -298,12 +298,20 @@ export const CallHistoryPage: React.FC<Props> = ({ onCallLead, onOpenContact }) 
                         {c.recording_status || 'Not Available'}
                       </span>
                       {c.has_recording && (
-                        <div>
+                        <div className="flex items-center gap-1.5">
                           <audio
                             controls
-                            className="h-7 w-44"
+                            preload="metadata"
+                            className="h-7 w-40"
                             src={`${getApiBaseUrl()}/api/calls/${c.id}/recording?token=${encodeURIComponent(token || '')}`}
                           />
+                          <a
+                            href={`${getApiBaseUrl()}/api/calls/${c.id}/recording?token=${encodeURIComponent(token || '')}&download=1`}
+                            className="p-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600"
+                            title="Download recording"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                          </a>
                         </div>
                       )}
                     </td>

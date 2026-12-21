@@ -59,6 +59,8 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
   const [showHistory, setShowHistory] = useState(false);
   const [recentCalls, setRecentCalls] = useState<CallHistoryItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [searchMatches, setSearchMatches] = useState<any[]>([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
 
   const isCallActive = Boolean(callRequestId && !endedAt && callStatus !== 'Device Offline' && callStatus !== 'Ended');
 
@@ -142,37 +144,52 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
   }, [target, checkDeviceStatus, deviceOnline]);
 
   // Auto-lookup saved contact details when typing a number manually
+  // Real-time contact & lead search dropdown while typing digits in dialler (like phone dialer)
   useEffect(() => {
-    if (target || isCallActive) return;
-    const digits = phone.replace(/\D/g, '');
-    if (digits.length < 7) {
+    if (target || isCallActive) {
+      setSearchMatches([]);
+      setShowSuggestions(false);
+      return;
+    }
+    const q = phone.trim();
+    const digits = q.replace(/\D/g, '');
+    if (digits.length < 3 && q.length < 3) {
+      setSearchMatches([]);
+      setShowSuggestions(false);
       if (!callRequestId) {
         setCustomerName('');
         setLeadId(null);
       }
       return;
     }
-    const lastDigits = digits.length >= 10 ? digits.slice(-10) : digits;
+    const term = digits.length >= 3 ? digits : q;
     const timer = setTimeout(async () => {
       try {
-        const res = await api.get('/api/leads', { params: { search: lastDigits } });
-        const match = Array.isArray(res.data)
-          ? res.data.find((l: any) => l.mobile_number.replace(/\D/g, '').endsWith(lastDigits))
-          : null;
-        if (match && !match.customer_name.startsWith('Unknown (')) {
-          setLeadId(match.id);
-          setCustomerName(match.customer_name);
-        } else if (match) {
-          setLeadId(match.id);
-          setCustomerName('');
-        } else {
+        const res = await api.get('/api/leads', { params: { search: term } });
+        const rows = Array.isArray(res.data)
+          ? res.data.filter((l: any) => l.customer_name && !l.customer_name.startsWith('Unknown ('))
+          : [];
+        setSearchMatches(rows.slice(0, 6));
+        setShowSuggestions(rows.length > 0);
+        // Exact/full match auto-fills name right above input
+        if (digits.length >= 7) {
+          const lastDigits = digits.length >= 10 ? digits.slice(-10) : digits;
+          const exact = rows.find((l: any) => (l.mobile_number || '').replace(/\D/g, '').endsWith(lastDigits));
+          if (exact) {
+            setLeadId(exact.id);
+            setCustomerName(exact.customer_name);
+            return;
+          }
+        }
+        if (!callRequestId) {
           setLeadId(null);
           setCustomerName('');
         }
       } catch {
-        // ignore lookup errors
+        setSearchMatches([]);
+        setShowSuggestions(false);
       }
-    }, 300);
+    }, 150);
     return () => clearTimeout(timer);
   }, [phone, target, callRequestId, isCallActive]);
 
@@ -548,20 +565,24 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
                 </div>
               </div>
             ) : (
-              <div className="border-b border-zinc-600 pb-2">
+              <div className="relative border-b border-zinc-600 pb-2">
                 {customerName && !customerName.startsWith('Unknown (') && (
                   <div className="text-[11px] text-emerald-300 font-semibold truncate mb-0.5">{customerName}</div>
                 )}
                 <div className="flex items-center gap-1">
                   <input
+                    id="dialler-phone-input"
+                    name="dialler_phone"
                     type="text"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
+                    onFocus={() => searchMatches.length > 0 && setShowSuggestions(true)}
                     placeholder="Contact number"
                     className="w-full text-base font-mono bg-transparent text-white placeholder-zinc-400 focus:outline-none"
                   />
                   {phone && (
                     <button
+                      type="button"
                       onClick={() => setPhone(phone.slice(0, -1))}
                       className="p-1 text-zinc-300 hover:text-white"
                       title="Backspace"
@@ -571,6 +592,33 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
                   )}
                 </div>
                 <div className="mt-1 text-[10px] text-zinc-300">{statusText}</div>
+
+                {/* Live Contact Suggestions Dropdown */}
+                {showSuggestions && searchMatches.length > 0 && (
+                  <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-zinc-900 border border-zinc-600 rounded-xl shadow-2xl overflow-hidden max-h-48 overflow-y-auto">
+                    {searchMatches.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => {
+                          setPhone(m.mobile_number);
+                          setCustomerName(m.customer_name);
+                          setLeadId(m.id);
+                          setShowSuggestions(false);
+                        }}
+                        className="w-full px-3 py-2 text-left hover:bg-zinc-700/80 border-b border-zinc-800 last:border-b-0 flex items-center justify-between gap-2 transition"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-white truncate">{m.customer_name}</div>
+                          <div className="text-[11px] font-mono text-emerald-300">{m.mobile_number}</div>
+                        </div>
+                        <span className="shrink-0 text-[9px] font-bold px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 border border-zinc-600">
+                          {m.lead_source === 'Phone Sync' ? 'Contact' : m.lead_status}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 

@@ -225,21 +225,12 @@ def sidebar_counts(db: Session = Depends(get_db), current_user: User = Depends(g
 
     all_leads = lead_q.all()
     opened_statuses = {"Account Opened", "Converted", "Success"}
-    mid_journey_statuses = {
-        "Contacted", "Interested", "Follow-up Required", "Call Back",
-        "Meeting Scheduled", "Onboarding", "No Response", "Busy", "Switched Off",
-    }
+    others_statuses = {"Busy / Switched Off", "Not Reachable", "Busy", "Switched Off"}
 
-    if is_admin:
-        my_leads_count = sum(
-            1 for l in all_leads
-            if l.lead_source not in ("Phone Sync", "Direct Dial") and l.lead_status not in opened_statuses
-        )
-    else:
-        my_leads_count = sum(
-            1 for l in all_leads
-            if l.lead_source not in ("Phone Sync", "Direct Dial") and l.lead_status in ("New", "Not Contacted")
-        )
+    my_leads_count = sum(
+        1 for l in all_leads
+        if l.lead_source not in ("Phone Sync", "Direct Dial") and l.lead_status in ("New", "Not Contacted")
+    )
 
     contacts_count = sum(
         1 for l in all_leads
@@ -250,6 +241,9 @@ def sidebar_counts(db: Session = Depends(get_db), current_user: User = Depends(g
     if not is_admin:
         fu_q = fu_q.filter(FollowUp.assigned_to_id == current_user.id)
     followups_count = fu_q.count()
+    interested_count = sum(1 for l in all_leads if l.lead_status == "Interested")
+    not_interested_count = sum(1 for l in all_leads if l.lead_status == "Not Interested")
+    others_count = sum(1 for l in all_leads if l.lead_status in others_statuses)
     hot_count = sum(1 for l in all_leads if l.lead_status == "Hot Lead")
     opened_count = sum(1 for l in all_leads if l.lead_status in opened_statuses)
     calls_count = call_q.count()
@@ -260,6 +254,9 @@ def sidebar_counts(db: Session = Depends(get_db), current_user: User = Depends(g
         "calls": calls_count,
         "unassigned": unassigned_count,
         "followups": followups_count,
+        "interested": interested_count,
+        "not_interested": not_interested_count,
+        "others": others_count,
         "hot": hot_count,
         "account_opened": opened_count,
     }

@@ -189,6 +189,24 @@ def log_call_outcome(call_request_id: int, payload: CallOutcomeCreate, db: Sessi
     lead = db.query(Lead).filter(Lead.id == call_req.lead_id).first()
     if lead:
         lead.last_contact_date = datetime.now(timezone.utc)
+        outcome_to_status = {
+            "Not Contacted": "Not Contacted",
+            "Not Picked": "Not Contacted",
+            "No Response": "Not Contacted",
+            "Interested": "Interested",
+            "Not Interested": "Not Interested",
+            "Follow-up Required": "Follow-up Required",
+            "Call Back": "Follow-up Required",
+            "Busy / Switched Off": "Busy / Switched Off",
+            "Busy": "Busy / Switched Off",
+            "Switched Off": "Busy / Switched Off",
+            "Not Reachable": "Not Reachable",
+            "Account Opened": "Account Opened",
+            "Converted": "Account Opened",
+        }
+        mapped_status = outcome_to_status.get(payload.outcome)
+        if mapped_status:
+            lead.lead_status = mapped_status
         if payload.remarks:
             lead.remarks = payload.remarks
         if payload.next_followup_date:

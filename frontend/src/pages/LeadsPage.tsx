@@ -11,13 +11,13 @@ import { WhatsAppModal, WhatsAppTarget } from '../components/WhatsAppModal';
 import { formatPhone } from '../utils/format';
 
 interface Props {
-  filterMode?: 'all' | 'unassigned' | 'hot' | 'contacts';
+  filterMode?: 'all' | 'unassigned' | 'hot' | 'contacts' | 'interested' | 'not_interested' | 'others';
   onCallLead: (target: DiallerTarget) => void;
   onOpenContact?: (leadId: number) => void;
 }
 
 const SOURCES = ['Manual', 'WhatsApp', 'Website', 'Facebook', 'Instagram', 'Referral', 'Campaign', 'Other'];
-const STATUSES = ['New', 'Not Contacted', 'Contacted', 'Interested', 'Follow-up Required', 'Hot Lead', 'Not Interested', 'Account Opened', 'Converted', 'Onboarding', 'Success', 'Lost'];
+const STATUSES = ['New', 'Not Contacted', 'Interested', 'Not Interested', 'Follow-up Required', 'Busy / Switched Off', 'Not Reachable', 'Account Opened'];
 const PRIORITIES = ['Low', 'Medium', 'High', 'Urgent'];
 
 export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onOpenContact }) => {
@@ -97,17 +97,27 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
     if (filterMode === 'unassigned') params.unassigned_only = true;
     const res = await api.get('/api/leads', { params });
     const rows: Lead[] = res.data;
-    const openedSet = new Set(['Account Opened', 'Converted', 'Success']);
+    const othersSet = new Set(['Busy / Switched Off', 'Not Reachable', 'Busy', 'Switched Off']);
     if (filterMode === 'contacts') {
       setLeads(rows.filter((l) => l.lead_source === 'Phone Sync' && !l.customer_name.startsWith('Unknown (')));
+    } else if (filterMode === 'interested') {
+      setLeads(rows.filter((l) => l.lead_status === 'Interested'));
+    } else if (filterMode === 'not_interested') {
+      setLeads(rows.filter((l) => l.lead_status === 'Not Interested'));
+    } else if (filterMode === 'others') {
+      setLeads(rows.filter((l) => othersSet.has(l.lead_status)));
     } else if (filterMode === 'hot') {
       setLeads(rows.filter((l) => l.lead_status === 'Hot Lead'));
     } else if (filterMode === 'all') {
-      setLeads(
-        isAdmin
-          ? rows.filter((l) => l.lead_source !== 'Phone Sync' && l.lead_source !== 'Direct Dial' && !openedSet.has(l.lead_status))
-          : rows.filter((l) => l.lead_source !== 'Phone Sync' && l.lead_source !== 'Direct Dial' && (l.lead_status === 'New' || l.lead_status === 'Not Contacted'))
-      );
+      // Only New (top) & Not Contacted (bottom) remain in All Leads / My Leads
+      const active = rows
+        .filter((l) => l.lead_source !== 'Phone Sync' && l.lead_source !== 'Direct Dial' && (l.lead_status === 'New' || l.lead_status === 'Not Contacted'))
+        .sort((a, b) => {
+          const aRank = a.lead_status === 'Not Contacted' ? 1 : 0;
+          const bRank = b.lead_status === 'Not Contacted' ? 1 : 0;
+          return aRank - bRank;
+        });
+      setLeads(active);
     } else {
       setLeads(rows);
     }
@@ -119,6 +129,9 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
     if (isAdmin) {
       api.get('/api/users').then((res) => setStaffList(res.data.filter((u: User) => u.role === 'STAFF' && u.is_active)));
     }
+    const onUpdated = () => loadLeads();
+    window.addEventListener('mo-crm:leads-updated', onUpdated);
+    return () => window.removeEventListener('mo-crm:leads-updated', onUpdated);
   }, [filterMode]);
 
   const toggleMulti = (list: string[], value: string, setter: (v: string[]) => void) => {
@@ -197,6 +210,7 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
   const handleStatusChange = async (leadId: number, newStatus: string) => {
     await api.patch(`/api/leads/${leadId}`, { lead_status: newStatus });
     loadLeads();
+    window.dispatchEvent(new CustomEvent('mo-crm:leads-updated'));
   };
 
   const handleDelete = async (leadId: number) => {
@@ -623,6 +637,12 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
                         ? 'All leads are assigned!'
                         : filterMode === 'contacts'
                         ? 'No synced phone contacts found.'
+                        : filterMode === 'interested'
+                        ? 'No interested leads yet.'
+                        : filterMode === 'not_interested'
+                        ? 'No not-interested leads yet.'
+                        : filterMode === 'others'
+                        ? 'No Busy / Switched Off / Not Reachable leads yet.'
                         : 'No leads found.'}
                     </div>
                     {filterMode === 'all' && canAddLead && (

@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import {
   LayoutDashboard, Users, UserPlus, PhoneCall, CalendarClock,
-  Settings, LogOut, Menu, X, ShieldCheck, Smartphone, Contact, Bell, Award
+  Settings, LogOut, Menu, X, ShieldCheck, Smartphone, Contact, Bell, Award,
+  ThumbsUp, ThumbsDown, PhoneOff
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/api';
@@ -53,8 +54,13 @@ export const DashboardLayout: React.FC<Props> = ({
       }
     };
     loadCounts();
+    const onUpdated = () => loadCounts();
+    window.addEventListener('mo-crm:leads-updated', onUpdated);
     const timer = setInterval(loadCounts, 30000);
-    return () => clearInterval(timer);
+    return () => {
+      window.removeEventListener('mo-crm:leads-updated', onUpdated);
+      clearInterval(timer);
+    };
   }, [user?.id]);
 
   useEffect(() => {
@@ -88,6 +94,9 @@ export const DashboardLayout: React.FC<Props> = ({
     { id: 'calls', label: 'Dialed Numbers', icon: PhoneCall, dot: 'bg-slate-500', badge: 'bg-slate-200 text-slate-800', countKey: 'calls' },
     { id: 'unassigned', label: 'Unassigned', icon: UserPlus, dot: 'bg-orange-500', badge: 'bg-orange-100 text-orange-800', countKey: 'unassigned' },
     { id: 'followups', label: 'Follow-ups', icon: CalendarClock, dot: 'bg-purple-500', badge: 'bg-purple-100 text-purple-800', countKey: 'followups' },
+    { id: 'interested', label: 'Interested', icon: ThumbsUp, dot: 'bg-amber-500', badge: 'bg-amber-100 text-amber-800', countKey: 'interested' },
+    { id: 'not_interested', label: 'Not Interested', icon: ThumbsDown, dot: 'bg-rose-500', badge: 'bg-rose-100 text-rose-800', countKey: 'not_interested' },
+    { id: 'others', label: 'Others', icon: PhoneOff, dot: 'bg-slate-500', badge: 'bg-slate-200 text-slate-700', countKey: 'others' },
     { id: 'account_opened', label: 'Account Opened', icon: Award, dot: 'bg-emerald-500', badge: 'bg-emerald-100 text-emerald-800', countKey: 'account_opened' },
     { id: 'staff', label: 'Advisors & Devices', icon: ShieldCheck, dot: '', badge: '', countKey: '' },
     { id: 'settings', label: 'Settings & Backups', icon: Settings, dot: '', badge: '', countKey: '' },
@@ -99,6 +108,9 @@ export const DashboardLayout: React.FC<Props> = ({
     { id: 'contacts', label: 'Contact List', icon: Contact, dot: 'bg-indigo-500', badge: 'bg-indigo-100 text-indigo-800', countKey: 'contacts', perm: 'show_contacts' },
     { id: 'calls', label: 'Dialed Numbers', icon: PhoneCall, dot: 'bg-slate-500', badge: 'bg-slate-200 text-slate-800', countKey: 'calls', perm: 'show_dialed' },
     { id: 'followups', label: 'Follow-ups', icon: CalendarClock, dot: 'bg-purple-500', badge: 'bg-purple-100 text-purple-800', countKey: 'followups', perm: 'show_followups' },
+    { id: 'interested', label: 'Interested', icon: ThumbsUp, dot: 'bg-amber-500', badge: 'bg-amber-100 text-amber-800', countKey: 'interested', perm: 'show_leads' },
+    { id: 'not_interested', label: 'Not Interested', icon: ThumbsDown, dot: 'bg-rose-500', badge: 'bg-rose-100 text-rose-800', countKey: 'not_interested', perm: 'show_leads' },
+    { id: 'others', label: 'Others', icon: PhoneOff, dot: 'bg-slate-500', badge: 'bg-slate-200 text-slate-700', countKey: 'others', perm: 'show_leads' },
     { id: 'account_opened', label: 'Account Opened', icon: Award, dot: 'bg-emerald-500', badge: 'bg-emerald-100 text-emerald-800', countKey: 'account_opened', perm: 'show_account_opened' },
   ];
   const staffNav = staffNavAll.filter((n) => !n.perm || uiConfig[n.perm] !== false);

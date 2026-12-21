@@ -13,16 +13,12 @@ interface Props {
 }
 
 const DISPOSITIONS = [
+  'Not Contacted',
   'Interested',
   'Not Interested',
-  'Call Back',
-  'No Response',
-  'Busy',
-  'Switched Off',
-  'Wrong Number',
-  'Meeting Scheduled',
-  'Converted',
-  'Other',
+  'Follow-up Required',
+  'Busy / Switched Off',
+  'Not Reachable',
 ];
 
 function formatDuration(totalSeconds: number): string {
@@ -369,6 +365,10 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
       setDispositionError('Please select a call disposition before saving.');
       return;
     }
+    if (outcome === 'Follow-up Required' && (!nextFollowupDate || !nextFollowupTime)) {
+      setDispositionError('Follow-up Date & Time is required when Follow-up Required is selected.');
+      return;
+    }
     const prevLeadId = leadId;
     setDispositionError('');
     setLoading(true);
@@ -413,19 +413,24 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
       setShowDisposition(false);
       onClearTarget();
 
-      // Load next lead and prompt Call or Dismiss
+      // Refresh My Leads / All Leads table & sidebar counts immediately
+      window.dispatchEvent(new CustomEvent('mo-crm:leads-updated'));
+
+      // Load next unworked CRM lead (New first, then Not Contacted) — never repeat disposed leads
       try {
         const leadsRes = await api.get('/api/leads');
-        const nextLead = Array.isArray(leadsRes.data)
-          ? leadsRes.data.find(
+        const crmQueue = Array.isArray(leadsRes.data)
+          ? leadsRes.data.filter(
               (l: any) =>
                 l.id !== prevLeadId &&
-                (l.lead_status === 'New' ||
-                  l.lead_status === 'Not Contacted' ||
-                  l.lead_status === 'Call Back' ||
-                  l.lead_status === 'Follow-up Required')
-            ) || leadsRes.data.find((l: any) => l.id !== prevLeadId)
-          : null;
+                l.lead_source !== 'Phone Sync' &&
+                l.lead_source !== 'Direct Dial'
+            )
+          : [];
+        const nextLead =
+          crmQueue.find((l: any) => l.lead_status === 'New') ||
+          crmQueue.find((l: any) => l.lead_status === 'Not Contacted') ||
+          null;
         if (nextLead) {
           const isUnk = !nextLead.customer_name || nextLead.customer_name.startsWith('Unknown (');
           setNextCallPrompt({
@@ -765,11 +770,16 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
               </div>
 
               {/* Digital Callback Date & Time Card */}
-              <div className="rounded-xl border border-purple-200 bg-purple-50/50 overflow-hidden">
+              <div className={`rounded-xl border overflow-hidden ${outcome === 'Follow-up Required' ? 'border-purple-500 ring-2 ring-purple-200 bg-purple-50/70' : 'border-purple-200 bg-purple-50/50'}`}>
                 <div className="bg-gradient-to-r from-fuchsia-600 to-purple-600 text-white px-3.5 py-2 flex items-center justify-between">
                   <span className="inline-flex items-center gap-1.5 text-xs font-bold">
                     <CalendarClock className="w-4 h-4" />
                     Callback Date &amp; Time
+                    {outcome === 'Follow-up Required' && (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-300 text-indigo-950 font-bold">
+                        Required *
+                      </span>
+                    )}
                   </span>
                   <div className="flex gap-1">
                     <button

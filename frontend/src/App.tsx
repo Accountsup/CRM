@@ -46,6 +46,12 @@ const MainApp: React.FC = () => {
         return <LeadsPage filterMode="hot" onCallLead={setDiallerTarget} onOpenContact={setActiveContactId} />;
       case 'followups':
         return <FollowUpsPage onCallLead={setDiallerTarget} onOpenContact={setActiveContactId} />;
+      case 'interested':
+        return <LeadsPage filterMode="interested" onCallLead={setDiallerTarget} onOpenContact={setActiveContactId} />;
+      case 'not_interested':
+        return <LeadsPage filterMode="not_interested" onCallLead={setDiallerTarget} onOpenContact={setActiveContactId} />;
+      case 'others':
+        return <LeadsPage filterMode="others" onCallLead={setDiallerTarget} onOpenContact={setActiveContactId} />;
       case 'calls':
         return <CallHistoryPage onCallLead={setDiallerTarget} onOpenContact={setActiveContactId} />;
       case 'account_opened':

@@ -11,6 +11,13 @@ from app.security.auth import get_current_user, require_admin
 from app.websocket.manager import manager
 
 router = APIRouter(prefix="/api/dashboard", tags=["Dashboard"])
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def _ist_today_start_utc() -> datetime:
+    now_ist = datetime.now(IST)
+    start_ist = datetime(now_ist.year, now_ist.month, now_ist.day, 0, 0, 0, tzinfo=IST)
+    return start_ist.astimezone(timezone.utc)
 
 
 def _fmt_hhmmss(seconds: int) -> str:
@@ -310,10 +317,10 @@ def _parse_iso_date(val: str | None) -> date:
 
 
 def _utc_bounds(start_d: date, end_d: date) -> tuple[datetime, datetime]:
-    """Return [start_dt, end_dt_exclusive) in UTC covering start_d..end_d inclusive."""
-    s = datetime.combine(start_d, datetime.min.time()).replace(tzinfo=timezone.utc)
-    e = datetime.combine(end_d + timedelta(days=1), datetime.min.time()).replace(tzinfo=timezone.utc)
-    return s, e
+    """Return [start_dt, end_dt_exclusive) in UTC covering 12:00 AM–11:59:59 PM IST for start_d..end_d."""
+    s_ist = datetime(start_d.year, start_d.month, start_d.day, 0, 0, 0, tzinfo=IST)
+    e_ist = datetime(end_d.year, end_d.month, end_d.day, 0, 0, 0, tzinfo=IST) + timedelta(days=1)
+    return s_ist.astimezone(timezone.utc), e_ist.astimezone(timezone.utc)
 
 
 @router.get("/activity")
@@ -377,7 +384,9 @@ def get_activity_analytics(
         for c in day_calls:
             dt = c.requested_at
             if dt:
-                h = dt.hour
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                h = dt.astimezone(IST).hour
                 b = (h // step_hours) * step_hours
                 hour_counts[b] = hour_counts.get(b, 0) + 1
         for h in range(0, 24, step_hours):

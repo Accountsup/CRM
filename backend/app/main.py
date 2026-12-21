@@ -86,6 +86,17 @@ def health_check():
     return {"status": "ok", "app": settings.APP_NAME, "version": settings.APP_VERSION}
 
 
+@app.get("/api/app/version")
+def get_app_version():
+    """Latest Android APK version info used by the in-app self-updater."""
+    return {
+        "version_code": 2,
+        "version_name": "1.1.0",
+        "apk_url": "https://accountsup.com/CRM/mo-crm.apk",
+        "release_notes": "New MO launcher icon, stable 25s heartbeat, OEM recording paths, back navigation & in-app self-update.",
+    }
+
+
 @app.websocket("/ws/device")
 async def device_websocket(websocket: WebSocket, token: str = Query(...)):
     db = SessionLocal()

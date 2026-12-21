@@ -21,13 +21,16 @@ import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.*
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.io.File
 import java.io.IOException
 
 class MainActivity : AppCompatActivity() {
@@ -105,6 +108,7 @@ class MainActivity : AppCompatActivity() {
 
         updateUiState()
         requestRequiredPermissions()
+        checkForAppUpdate()
     }
 
     private fun requestRequiredPermissions() {
@@ -435,6 +439,104 @@ class MainActivity : AppCompatActivity() {
                 false
             }
         }
+    }
+
+    private fun checkForAppUpdate() {
+        val currentCode = try {
+            val info = packageManager.getPackageInfo(packageName, 0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode.toInt()
+            else @Suppress("DEPRECATION") info.versionCode
+        } catch (_: Exception) {
+            1
+        }
+        val req = Request.Builder()
+            .url("${prefs.serverUrl}/api/app/version")
+            .get()
+            .build()
+        httpClient.newCall(req).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {}
+            override fun onResponse(call: Call, response: Response) {
+                val body = response.body?.string() ?: ""
+                if (!response.isSuccessful) return
+                try {
+                    val json = JSONObject(body)
+                    val remoteCode = json.optInt("version_code", currentCode)
+                    val remoteName = json.optString("version_name", "latest")
+                    val apkUrl = json.optString("apk_url", "")
+                    val notes = json.optString("release_notes", "A newer version of MO CRM is available.")
+                    if (remoteCode > currentCode && apkUrl.isNotEmpty()) {
+                        runOnUiThread {
+                            AlertDialog.Builder(this@MainActivity)
+                                .setTitle("Update Available (v$remoteName)")
+                                .setMessage(notes)
+                                .setCancelable(true)
+                                .setNegativeButton("Later", null)
+                                .setPositiveButton("Update Now") { _, _ ->
+                                    startApkUpdate(apkUrl)
+                                }
+                                .show()
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        })
+    }
+
+    private fun startApkUpdate(apkUrl: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            Toast.makeText(this, "Allow 'Install unknown apps' for MO CRM, then tap Update again", Toast.LENGTH_LONG).show()
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:$packageName")
+                )
+            )
+            return
+        }
+        Toast.makeText(this, "Downloading MO CRM update...", Toast.LENGTH_SHORT).show()
+        val req = Request.Builder().url(apkUrl).get().build()
+        httpClient.newCall(req).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                runOnUiThread {
+                    Toast.makeText(this@MainActivity, "Update download failed: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                if (!response.isSuccessful) {
+                    runOnUiThread {
+                        Toast.makeText(this@MainActivity, "Update unavailable (HTTP ${response.code})", Toast.LENGTH_SHORT).show()
+                    }
+                    response.close()
+                    return
+                }
+                try {
+                    val updatesDir = File(cacheDir, "updates").apply { mkdirs() }
+                    val apkFile = File(updatesDir, "mo-crm-update.apk")
+                    response.body?.byteStream()?.use { input ->
+                        apkFile.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    response.close()
+                    val apkUri = FileProvider.getUriForFile(
+                        this@MainActivity,
+                        "${applicationContext.packageName}.fileprovider",
+                        apkFile
+                    )
+                    runOnUiThread {
+                        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(apkUri, "application/vnd.android.package-archive")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(installIntent)
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        Toast.makeText(this@MainActivity, "Install error: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        })
     }
 
     @Suppress("DEPRECATION")

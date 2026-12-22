@@ -119,10 +119,10 @@ def health_check():
 def get_app_version():
     """Latest Android APK version info used by the in-app self-updater."""
     return {
-        "version_code": 4,
-        "version_name": "1.2.1",
+        "version_code": 5,
+        "version_name": "1.3.0",
         "apk_url": "https://accountsup.com/CRM/mo-crm.apk",
-        "release_notes": "Real-time sync for unknown/direct phone calls, incoming & missed calls into Call History.",
+        "release_notes": "Auto-uploads ALL old & new call recordings (CRM & direct phone calls) with smart duplicate protection.",
     }
 
 

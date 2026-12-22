@@ -53,6 +53,26 @@ class CallService : Service() {
     private var phoneStateListener: PhoneStateListener? = null
     private var callStateRegistered: Boolean = false
     private val uploadedUris = HashSet<String>()
+    private val recPrefs by lazy { getSharedPreferences("mo_crm_uploaded_recs", Context.MODE_PRIVATE) }
+    @Volatile
+    private var isSweepingRecordings: Boolean = false
+
+    private fun isRecUploaded(key: String): Boolean {
+        val set = recPrefs.getStringSet("keys", emptySet()) ?: emptySet()
+        return set.contains(key) || uploadedUris.contains(key) || uploadedFiles.contains(key)
+    }
+
+    private fun markRecUploaded(key: String) {
+        uploadedUris.add(key)
+        val current = HashSet(recPrefs.getStringSet("keys", emptySet()) ?: emptySet())
+        current.add(key)
+        recPrefs.edit().putStringSet("keys", current).apply()
+    }
+
+    private fun extractPhoneFromName(fileName: String): String {
+        val match = Regex("(\\+?\\d[\\d\\s-]{7,14}\\d)").find(fileName)
+        return match?.value?.replace(Regex("[^0-9+]"), "") ?: ""
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -152,11 +172,14 @@ class CallService : Service() {
                     }, 2_200)
                     scheduleRecordingScan()
                 } else if (wasAnyCallActive) {
-                    // Direct phone call / incoming / missed call outside CRM: sync CallLog immediately!
+                    // Direct phone call / incoming / missed call outside CRM: sync CallLog & recordings immediately!
                     wasAnyCallActive = false
                     handler.postDelayed({
                         reportExactDurationAndSyncLogs(-1)
                     }, 2_200)
+                    handler.postDelayed({
+                        sweepAllCallRecordings()
+                    }, 4_500)
                 }
             }
         }
@@ -180,6 +203,8 @@ class CallService : Service() {
             if (shouldForce || notAlive) {
                 wsManager.connect()
             }
+            // Sweep all old & new call recordings sitting in phone storage/MediaStore
+            handler.postDelayed({ sweepAllCallRecordings() }, 3_500)
         }
         return START_STICKY
     }
@@ -375,6 +400,141 @@ class CallService : Service() {
                 }
             }
         })
+    }
+
+    private fun sweepAllCallRecordings() {
+        val token = prefs.deviceToken ?: return
+        if (isSweepingRecordings) return
+        isSweepingRecordings = true
+        Thread {
+            try {
+                var uploadedCount = 0
+                val maxPerSweep = 30
+
+                // 1. Scan ALL call recordings in MediaStore (old & new)
+                val hasPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
+                } else {
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+                }
+                if (hasPerm) {
+                    val projection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        arrayOf(
+                            MediaStore.Audio.Media._ID,
+                            MediaStore.Audio.Media.DISPLAY_NAME,
+                            MediaStore.Audio.Media.DATE_MODIFIED,
+                            MediaStore.Audio.Media.SIZE,
+                            MediaStore.Audio.Media.RELATIVE_PATH
+                        )
+                    } else {
+                        arrayOf(
+                            MediaStore.Audio.Media._ID,
+                            MediaStore.Audio.Media.DISPLAY_NAME,
+                            MediaStore.Audio.Media.DATE_MODIFIED,
+                            MediaStore.Audio.Media.SIZE
+                        )
+                    }
+                    contentResolver.query(
+                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                        projection,
+                        "${MediaStore.Audio.Media.SIZE} > 0",
+                        null,
+                        "${MediaStore.Audio.Media.DATE_MODIFIED} DESC"
+                    )?.use { cursor ->
+                        val idIdx = cursor.getColumnIndex(MediaStore.Audio.Media._ID)
+                        val nameIdx = cursor.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
+                        val modIdx = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_MODIFIED)
+                        val pathIdx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
+                        } else -1
+                        while (cursor.moveToNext() && uploadedCount < maxPerSweep) {
+                            val id = if (idIdx >= 0) cursor.getLong(idIdx) else continue
+                            val name = if (nameIdx >= 0) cursor.getString(nameIdx) ?: "call_recording.m4a" else "call_recording.m4a"
+                            val relPath = if (pathIdx >= 0) cursor.getString(pathIdx)?.lowercase() ?: "" else ""
+                            val lowerName = name.lowercase()
+                            val isCallRec = relPath.contains("call") || relPath.contains("record") ||
+                                lowerName.contains("call") || lowerName.contains("rec")
+                            if (!isCallRec) continue
+
+                            val uri = Uri.withAppendedPath(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString())
+                            val uriKey = "uri:$uri"
+                            if (isRecUploaded(uriKey)) continue
+
+                            val modSec = if (modIdx >= 0) cursor.getLong(modIdx) else (System.currentTimeMillis() / 1000L)
+                            val tempFile = File(cacheDir, "auto_${id}_$name")
+                            try {
+                                contentResolver.openInputStream(uri)?.use { input ->
+                                    tempFile.outputStream().use { output -> input.copyTo(output) }
+                                }
+                                if (tempFile.exists() && tempFile.length() > 0) {
+                                    if (uploadRecordingAutoSync(token, tempFile, name, modSec * 1000L)) {
+                                        markRecUploaded(uriKey)
+                                        uploadedCount++
+                                    }
+                                }
+                            } finally {
+                                if (tempFile.exists()) tempFile.delete()
+                            }
+                        }
+                    }
+                }
+
+                // 2. Fallback: direct OEM folder scan (old & new files)
+                if (uploadedCount < maxPerSweep) {
+                    val root = Environment.getExternalStorageDirectory()
+                    val folders = listOf(
+                        File(root, "Recordings/Call"),
+                        File(root, "Recordings/Record/Call"),
+                        File(root, "Recordings/Call Recordings"),
+                        File(root, "MIUI/sound_recorder/call_rec"),
+                        File(root, "SoundRecorder/CallRec"),
+                        File(root, "Voice Recorder/Call"),
+                        File(root, "CallRecordings"),
+                        File(root, "Sounds/CallRecordings"),
+                        File(root, "Record/Call"),
+                        File(root, "Music/Recordings/Call Recordings"),
+                        File(root, "Audio/Call")
+                    )
+                    for (dir in folders) {
+                        if (!dir.exists() || !dir.isDirectory) continue
+                        val files = dir.listFiles()?.filter { it.isFile && it.length() > 0 }
+                            ?.sortedByDescending { it.lastModified() } ?: continue
+                        for (f in files) {
+                            if (uploadedCount >= maxPerSweep) break
+                            val key = "file:${f.absolutePath}:${f.length()}"
+                            if (isRecUploaded(key)) continue
+                            if (uploadRecordingAutoSync(token, f, f.name, f.lastModified())) {
+                                markRecUploaded(key)
+                                uploadedCount++
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            } finally {
+                isSweepingRecordings = false
+            }
+        }.start()
+    }
+
+    private fun uploadRecordingAutoSync(token: String, file: File, origName: String, timestampMs: Long): Boolean {
+        return try {
+            val phone = extractPhoneFromName(origName)
+            val body = MultipartBody.Builder()
+                .setType(MultipartBody.FORM)
+                .addFormDataPart("file", origName, file.asRequestBody("audio/*".toMediaType()))
+                .addFormDataPart("phone_number", phone)
+                .addFormDataPart("timestamp_ms", timestampMs.toString())
+                .build()
+            val req = Request.Builder()
+                .url("${prefs.serverUrl}/api/calls/recording-auto")
+                .addHeader("Authorization", "Bearer $token")
+                .post(body)
+                .build()
+            httpClient.newCall(req).execute().use { resp -> resp.isSuccessful }
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun reportExactDurationAndSyncLogs(targetCallId: Int) {

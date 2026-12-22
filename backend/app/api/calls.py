@@ -1,10 +1,11 @@
+import hashlib
 import shutil
 import subprocess
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel
@@ -428,6 +429,137 @@ def update_recording_status(
         call_req.recording_error = payload.error
         db.commit()
     return {"status": call_req.recording_status}
+
+
+@router.post("/recording-auto")
+async def upload_recording_auto(
+    file: UploadFile = File(...),
+    phone_number: Optional[str] = Form(default=None),
+    timestamp_ms: Optional[int] = Form(default=None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(_resolve_user_or_device),
+):
+    """Auto-upload ANY old or new recording from the phone's recording folder (CRM call or direct call).
+    Matches existing CallHistory row by timestamp/phone when possible; deduplicates by content hash."""
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="Empty recording file.")
+
+    digest = hashlib.sha256(content).hexdigest()[:12]
+    ext = Path(file.filename or "audio.m4a").suffix.lower() or ".m4a"
+    safe_stem = f"auto_{current_user.id}_{digest}"
+
+    # Duplicate check: skip if this exact file hash was already stored
+    for existing_file in RECORDINGS_DIR.glob(f"{safe_stem}.*"):
+        if existing_file.is_file():
+            return {"message": "Recording already uploaded.", "filename": existing_file.name, "recording_status": "Uploaded", "duplicate": True}
+
+    dest = RECORDINGS_DIR / f"{safe_stem}{ext}"
+    dest.write_bytes(content)
+    playable = _convert_to_mp3_if_needed(dest)
+    if playable != dest and playable.is_file():
+        try:
+            dest.unlink(missing_ok=True)
+        except Exception:
+            pass
+        safe_name = playable.name
+    else:
+        safe_name = dest.name
+
+    rec_dt = (
+        datetime.fromtimestamp(timestamp_ms / 1000.0, tz=timezone.utc)
+        if timestamp_ms and timestamp_ms > 0
+        else datetime.now(timezone.utc)
+    )
+    phone_digits = "".join(ch for ch in (phone_number or "") if ch.isdigit())
+    phone_key = phone_digits[-10:] if len(phone_digits) >= 10 else phone_digits
+
+    # Try to attach to an existing CallRequest for this advisor within +/- 5 minutes
+    candidates = (
+        db.query(CallRequest)
+        .filter(
+            CallRequest.staff_id == current_user.id,
+            CallRequest.requested_at >= rec_dt - timedelta(minutes=5),
+            CallRequest.requested_at <= rec_dt + timedelta(minutes=5),
+        )
+        .order_by(CallRequest.requested_at.desc())
+        .all()
+    )
+    target_req = None
+    if phone_key:
+        for cr in candidates:
+            cr_d = "".join(ch for ch in (cr.phone_number or "") if ch.isdigit())
+            cr_key = cr_d[-10:] if len(cr_d) >= 10 else cr_d
+            if cr_key == phone_key:
+                target_req = cr
+                break
+    if not target_req and candidates:
+        # Prefer a call without a recording yet, closest in time
+        no_rec = [cr for cr in candidates if not (cr.call_log and cr.call_log.recording_filename)]
+        pool = no_rec or candidates
+        target_req = min(
+            pool,
+            key=lambda cr: abs(
+                ((cr.requested_at.replace(tzinfo=timezone.utc) if cr.requested_at.tzinfo is None else cr.requested_at) - rec_dt).total_seconds()
+            ),
+        )
+
+    if not target_req:
+        display_phone = (phone_number or "").strip() or "Recording"
+        lead = None
+        if phone_key:
+            for l in db.query(Lead).filter(Lead.assigned_to_id == current_user.id).all():
+                ld = "".join(ch for ch in (l.mobile_number or "") if ch.isdigit())
+                if (ld[-10:] if len(ld) >= 10 else ld) == phone_key:
+                    lead = l
+                    break
+        if not lead:
+            lead = Lead(
+                customer_name=f"Unknown ({display_phone})" if phone_key else Path(file.filename or "Call Recording").stem[:80],
+                mobile_number=display_phone[:20],
+                lead_source="Phone Sync",
+                lead_status="New",
+                assigned_to_id=current_user.id,
+                created_by_id=current_user.id,
+                updated_by_id=current_user.id,
+            )
+            db.add(lead)
+            db.flush()
+
+        target_req = CallRequest(
+            request_uid=f"rec_{current_user.id}_{digest}",
+            lead_id=lead.id,
+            staff_id=current_user.id,
+            customer_name=lead.customer_name,
+            phone_number=display_phone[:20],
+            status="Outgoing",
+            requested_at=rec_dt,
+            recording_status="Uploaded",
+        )
+        db.add(target_req)
+        db.flush()
+
+    log = db.query(CallLog).filter(CallLog.call_request_id == target_req.id).first()
+    if not log:
+        log = CallLog(
+            call_request_id=target_req.id,
+            lead_id=target_req.lead_id,
+            staff_id=target_req.staff_id or current_user.id,
+            outcome="Connected",
+            remarks=f"Auto-uploaded recording: {(file.filename or safe_name)[:120]}",
+            logged_at=rec_dt,
+        )
+        db.add(log)
+    log.recording_filename = safe_name
+    target_req.recording_status = "Uploaded"
+    target_req.recording_error = None
+    db.commit()
+    return {
+        "message": "Recording auto-uploaded.",
+        "call_request_id": target_req.id,
+        "filename": safe_name,
+        "recording_status": "Uploaded",
+    }
 
 
 @router.post("/{call_request_id}/recording")

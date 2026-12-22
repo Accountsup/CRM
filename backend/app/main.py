@@ -65,6 +65,34 @@ def _ensure_call_request_columns():
                     conn.execute(text(stmt))
 
 
+def _backfill_synced_call_durations(db):
+    """Copy real seconds from 'Synced ... call (Ns)' remarks into CallRequest.duration_seconds when 0."""
+    import re
+    from app.models.models import CallLog
+    try:
+        pattern = re.compile(r"\((\d+)s\)")
+        rows = (
+            db.query(CallLog.call_request_id, CallLog.remarks)
+            .join(CallRequest, CallLog.call_request_id == CallRequest.id)
+            .filter(CallRequest.duration_seconds == 0, CallLog.remarks.ilike("%(%s)%"))
+            .all()
+        )
+        updated = 0
+        for call_request_id, remarks in rows:
+            m = pattern.search(remarks or "")
+            if m:
+                sec = int(m.group(1))
+                if sec > 0:
+                    cr = db.query(CallRequest).filter(CallRequest.id == call_request_id).first()
+                    if cr:
+                        cr.duration_seconds = sec
+                        updated += 1
+        if updated:
+            db.commit()
+    except Exception:
+        db.rollback()
+
+
 @app.on_event("startup")
 def on_startup():
     Base.metadata.create_all(bind=engine)
@@ -75,8 +103,9 @@ def on_startup():
             if not db.query(Role).filter(Role.name == role_name).first():
                 db.add(Role(name=role_name, description=desc))
         db.commit()
-        # Automatically merge any duplicate Phone Sync contacts on startup without losing history
+        # Automatically merge any duplicate Phone Sync contacts & backfill synced durations
         leads.dedupe_phone_sync_for_db(db)
+        _backfill_synced_call_durations(db)
     finally:
         db.close()
 
@@ -90,10 +119,10 @@ def health_check():
 def get_app_version():
     """Latest Android APK version info used by the in-app self-updater."""
     return {
-        "version_code": 2,
-        "version_name": "1.1.0",
+        "version_code": 3,
+        "version_name": "1.2.0",
         "apk_url": "https://accountsup.com/CRM/mo-crm.apk",
-        "release_notes": "New MO launcher icon, stable 25s heartbeat, OEM recording paths, back navigation & in-app self-update.",
+        "release_notes": "Full-bleed MO icon, exact CallLog durations, auto unknown-call sync, instant Call Back & Talk Time analytics.",
     }
 
 

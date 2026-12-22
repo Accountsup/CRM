@@ -13,12 +13,13 @@ interface Props {
 }
 
 const DISPOSITIONS = [
-  'Not Contacted',
+  'Not Connected',
   'Interested',
   'Not Interested',
   'Follow-up Required',
   'Busy / Switched Off',
   'Not Reachable',
+  'Call Cut',
 ];
 
 function formatDuration(totalSeconds: number): string {
@@ -446,7 +447,7 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
           : [];
         const nextLead =
           crmQueue.find((l: any) => l.lead_status === 'New') ||
-          crmQueue.find((l: any) => l.lead_status === 'Not Contacted') ||
+          crmQueue.find((l: any) => l.lead_status === 'Not Connected' || l.lead_status === 'Not Contacted') ||
           null;
         if (nextLead) {
           const isUnk = !nextLead.customer_name || nextLead.customer_name.startsWith('Unknown (');
@@ -722,16 +723,38 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
                 </div>
                 <div className="text-xs font-mono text-indigo-200">{phone}</div>
               </div>
-              <div className="text-right shrink-0">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 font-mono text-sm font-bold text-emerald-300">
-                  <Clock className="w-3.5 h-3.5" />
-                  {formatDuration(elapsedSeconds)}
-                </div>
-                {callDateTime && (
-                  <div className="text-[10px] text-indigo-200 mt-1">
-                    {new Date(callDateTime).toLocaleTimeString()}
+              <div className="flex items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    localStorage.removeItem('mo_crm_active_call_id');
+                    setShowDisposition(false);
+                    setDispositionError('');
+                    setOutcome('');
+                    setCallRequestId(null);
+                    setConnectedAt(null);
+                    setEndedAt(null);
+                    setElapsedSeconds(0);
+                    setCallStatus('Ready');
+                    await handleCall();
+                  }}
+                  title="Redial this number immediately without saving a disposition"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-bold shadow-md transition"
+                >
+                  <Phone className="w-3.5 h-3.5" />
+                  Call Back
+                </button>
+                <div className="text-right">
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 font-mono text-sm font-bold text-emerald-300">
+                    <Clock className="w-3.5 h-3.5" />
+                    {formatDuration(elapsedSeconds)}
                   </div>
-                )}
+                  {callDateTime && (
+                    <div className="text-[10px] text-indigo-200 mt-1">
+                      {new Date(callDateTime).toLocaleTimeString()}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 

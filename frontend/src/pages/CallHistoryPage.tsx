@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { Phone, UserPlus, X, Download, Search, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Phone, UserPlus, X, Download, Search, ChevronLeft, ChevronRight, ArrowUpRight, ArrowDownLeft, PhoneMissed } from 'lucide-react';
 import { WhatsAppIcon } from '../components/WhatsAppIcon';
 import { api, getApiBaseUrl } from '../services/api';
 import { CallHistoryItem, DiallerTarget } from '../types';
@@ -276,9 +276,31 @@ export const CallHistoryPage: React.FC<Props> = ({ onCallLead, onOpenContact }) 
                       </td>
                     )}
                     <td className="px-4 py-2.5 whitespace-nowrap">
-                      <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-medium whitespace-nowrap">
-                        {c.status}
-                      </span>
+                      {(() => {
+                        const st = (c.status || '').toLowerCase();
+                        if (st.includes('missed')) {
+                          return (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-semibold whitespace-nowrap">
+                              <PhoneMissed className="w-3 h-3" />
+                              Missed
+                            </span>
+                          );
+                        }
+                        if (st.includes('incoming')) {
+                          return (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold whitespace-nowrap">
+                              <ArrowDownLeft className="w-3 h-3" />
+                              Received
+                            </span>
+                          );
+                        }
+                        return (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200 text-[11px] font-semibold whitespace-nowrap">
+                            <ArrowUpRight className="w-3 h-3" />
+                            Dialed
+                          </span>
+                        );
+                      })()}
                     </td>
                     <td className="px-4 py-2.5 font-mono text-slate-700 whitespace-nowrap">
                       {formatDuration(c.duration_seconds)}

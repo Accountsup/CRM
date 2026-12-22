@@ -128,6 +128,12 @@ def admin_dashboard(db: Session = Depends(get_db), admin: User = Depends(require
     converted_leads = sum(1 for l in all_leads_rows if l.lead_status in opened_statuses)
     conversion_rate = round((converted_leads / (total_leads + converted_leads)) * 100, 1) if (total_leads + converted_leads) > 0 else 0.0
 
+    today_start = _ist_today_start_utc()
+    talk_today_sec = (
+        db.query(func.coalesce(func.sum(CallRequest.duration_seconds), 0))
+        .filter(CallRequest.requested_at >= today_start)
+        .scalar()
+    ) or 0
     avg_dur = (
         db.query(func.avg(CallRequest.duration_seconds))
         .filter(CallRequest.duration_seconds > 0)
@@ -173,6 +179,8 @@ def admin_dashboard(db: Session = Depends(get_db), admin: User = Depends(require
             "conversion_rate": conversion_rate,
             "avg_call_duration_seconds": avg_call_duration_seconds,
             "avg_call_duration_formatted": _fmt_hhmmss(avg_call_duration_seconds),
+            "talk_time_today_seconds": int(talk_today_sec),
+            "talk_time_today_formatted": _fmt_hhmmss(int(talk_today_sec)),
         },
         "charts": {
             "daily_calls": daily_calls,
@@ -191,11 +199,11 @@ def _build_staff_dashboard(db: Session, user_id: int) -> dict:
 
     all_rows = db.query(Lead).filter(Lead.assigned_to_id == user_id).all()
     opened_statuses = {"Account Opened", "Converted", "Success"}
-    others_statuses = {"Busy / Switched Off", "Not Reachable", "Busy", "Switched Off"}
+    others_statuses = {"Busy / Switched Off", "Not Reachable", "Call Cut", "Busy", "Switched Off"}
 
     my_leads_count = sum(
         1 for l in all_rows
-        if l.lead_source not in ("Phone Sync", "Direct Dial") and l.lead_status in ("New", "Not Contacted")
+        if l.lead_source not in ("Phone Sync", "Direct Dial") and l.lead_status in ("New", "Not Connected", "Not Contacted")
     )
     contacts_count = sum(
         1 for l in all_rows
@@ -223,6 +231,11 @@ def _build_staff_dashboard(db: Session, user_id: int) -> dict:
         CallRequest.staff_id == user_id,
         CallRequest.requested_at >= today_start,
     ).count()
+    talk_today_sec = (
+        db.query(func.coalesce(func.sum(CallRequest.duration_seconds), 0))
+        .filter(CallRequest.staff_id == user_id, CallRequest.requested_at >= today_start)
+        .scalar()
+    ) or 0
 
     return {
         "cards": {
@@ -237,6 +250,8 @@ def _build_staff_dashboard(db: Session, user_id: int) -> dict:
             "followups_pending": followups_pending,
             "overdue_followups": overdue_followups,
             "calls_today": calls_today,
+            "talk_time_seconds": int(talk_today_sec),
+            "talk_time_formatted": _fmt_hhmmss(int(talk_today_sec)),
             "converted_leads": opened_count,
         },
         "device_online": manager.is_user_online(user_id),
@@ -270,11 +285,11 @@ def sidebar_counts(db: Session = Depends(get_db), current_user: User = Depends(g
 
     all_leads = lead_q.all()
     opened_statuses = {"Account Opened", "Converted", "Success"}
-    others_statuses = {"Busy / Switched Off", "Not Reachable", "Busy", "Switched Off"}
+    others_statuses = {"Busy / Switched Off", "Not Reachable", "Call Cut", "Busy", "Switched Off"}
 
     my_leads_count = sum(
         1 for l in all_leads
-        if l.lead_source not in ("Phone Sync", "Direct Dial") and l.lead_status in ("New", "Not Contacted")
+        if l.lead_source not in ("Phone Sync", "Direct Dial") and l.lead_status in ("New", "Not Connected", "Not Contacted")
     )
 
     contacts_count = sum(
@@ -524,3 +539,198 @@ def get_activity_calls(
         }
         for c in rows
     ]
+
+
+@router.get("/talk-time")
+def get_talk_time_analytics(
+    mode: str = "week",
+    date_str: str | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Callyzer-style Talk Time analytics using exact Android CallLog durations (IST 12 AM–11:59 PM)."""
+    import calendar
+
+    is_admin = current_user.role.name == "ADMIN"
+    anchor = _parse_iso_date(date_str)
+    mode = mode.lower() if mode in ("month", "week", "day") else "week"
+
+    if mode == "month":
+        last_day = calendar.monthrange(anchor.year, anchor.month)[1]
+        start_d = date(anchor.year, anchor.month, 1)
+        end_d = date(anchor.year, anchor.month, last_day)
+        label = start_d.strftime("%B %Y")
+    elif mode == "day":
+        start_d = anchor
+        end_d = anchor
+        label = anchor.strftime("%a, %d %b %Y")
+    else:
+        monday = anchor - timedelta(days=anchor.weekday())
+        sunday = monday + timedelta(days=6)
+        start_d = monday
+        end_d = sunday
+        label = f"{monday.strftime('%d %b')} – {sunday.strftime('%d %b %Y')}"
+
+    s_dt, e_dt = _utc_bounds(start_d, end_d)
+    q = db.query(CallRequest).filter(CallRequest.requested_at >= s_dt, CallRequest.requested_at < e_dt)
+    if not is_admin:
+        q = q.filter(CallRequest.staff_id == current_user.id)
+    calls = q.all()
+
+    total_calls = len(calls)
+    total_seconds = sum(max(0, int(c.duration_seconds or 0)) for c in calls)
+    connected_calls = sum(1 for c in calls if (c.duration_seconds or 0) > 0)
+    avg_seconds = int(round(total_seconds / connected_calls)) if connected_calls > 0 else 0
+
+    # Direction breakdown
+    dir_stats = {
+        "Outgoing": {"calls": 0, "seconds": 0},
+        "Incoming": {"calls": 0, "seconds": 0},
+        "Missed": {"calls": 0, "seconds": 0},
+    }
+    for c in calls:
+        st = (c.status or "").lower()
+        dur = max(0, int(c.duration_seconds or 0))
+        if "incoming" in st:
+            bucket = "Incoming"
+        elif "missed" in st:
+            bucket = "Missed"
+        else:
+            bucket = "Outgoing"
+        dir_stats[bucket]["calls"] += 1
+        dir_stats[bucket]["seconds"] += dur
+
+    direction_breakdown = [
+        {
+            "name": k,
+            "calls": v["calls"],
+            "seconds": v["seconds"],
+            "minutes": round(v["seconds"] / 60.0, 1),
+            "formatted": _fmt_hhmmss(v["seconds"]),
+        }
+        for k, v in dir_stats.items()
+    ]
+
+    # Time buckets (IST)
+    buckets = []
+    if mode == "day":
+        hour_sec: dict[int, int] = {}
+        hour_cnt: dict[int, int] = {}
+        for c in calls:
+            dt = c.requested_at
+            if not dt:
+                continue
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            h = dt.astimezone(IST).hour
+            hour_sec[h] = hour_sec.get(h, 0) + max(0, int(c.duration_seconds or 0))
+            hour_cnt[h] = hour_cnt.get(h, 0) + 1
+        for h in range(24):
+            buckets.append({
+                "name": f"{h:02d}:00",
+                "seconds": hour_sec.get(h, 0),
+                "minutes": round(hour_sec.get(h, 0) / 60.0, 1),
+                "calls": hour_cnt.get(h, 0),
+                "formatted": _fmt_hhmmss(hour_sec.get(h, 0)),
+            })
+    elif mode == "month":
+        last_day = calendar.monthrange(anchor.year, anchor.month)[1]
+        cur = 1
+        wk = 1
+        while cur <= last_day:
+            we = min(cur + 6, last_day)
+            ws_d = date(anchor.year, anchor.month, cur)
+            we_d = date(anchor.year, anchor.month, we)
+            ws_dt, we_dt = _utc_bounds(ws_d, we_d)
+            w_calls = [
+                c for c in calls
+                if c.requested_at and ws_dt <= (c.requested_at.replace(tzinfo=timezone.utc) if c.requested_at.tzinfo is None else c.requested_at) < we_dt
+            ]
+            sec = sum(max(0, int(c.duration_seconds or 0)) for c in w_calls)
+            buckets.append({
+                "name": f"Week {wk}",
+                "range": f"{ws_d.strftime('%d %b')}–{we_d.strftime('%d %b')}",
+                "seconds": sec,
+                "minutes": round(sec / 60.0, 1),
+                "calls": len(w_calls),
+                "formatted": _fmt_hhmmss(sec),
+            })
+            cur += 7
+            wk += 1
+    else:
+        for i in range(7):
+            d = start_d + timedelta(days=i)
+            ds_dt, de_dt = _utc_bounds(d, d)
+            d_calls = [
+                c for c in calls
+                if c.requested_at and ds_dt <= (c.requested_at.replace(tzinfo=timezone.utc) if c.requested_at.tzinfo is None else c.requested_at) < de_dt
+            ]
+            sec = sum(max(0, int(c.duration_seconds or 0)) for c in d_calls)
+            buckets.append({
+                "name": d.strftime("%a"),
+                "range": d.strftime("%d %b"),
+                "seconds": sec,
+                "minutes": round(sec / 60.0, 1),
+                "calls": len(d_calls),
+                "formatted": _fmt_hhmmss(sec),
+            })
+
+    # Top contacts / phone numbers by talk time
+    by_number: dict[str, dict] = {}
+    for c in calls:
+        raw_num = (c.phone_number or "").strip()
+        digits = "".join(ch for ch in raw_num if ch.isdigit())
+        key = digits[-10:] if len(digits) >= 10 else digits or raw_num
+        if not key:
+            continue
+        name = c.lead.customer_name if c.lead else (c.customer_name or "Unknown")
+        if name.startswith("Unknown ("):
+            name = "Unknown"
+        entry = by_number.setdefault(key, {
+            "phone_number": raw_num,
+            "customer_name": name,
+            "calls": 0,
+            "seconds": 0,
+        })
+        if entry["customer_name"] == "Unknown" and name != "Unknown":
+            entry["customer_name"] = name
+        entry["calls"] += 1
+        entry["seconds"] += max(0, int(c.duration_seconds or 0))
+
+    top_numbers = sorted(by_number.values(), key=lambda x: (x["seconds"], x["calls"]), reverse=True)[:15]
+    for tn in top_numbers:
+        tn["formatted"] = _fmt_hhmmss(tn["seconds"])
+        tn["minutes"] = round(tn["seconds"] / 60.0, 1)
+
+    # Advisor breakdown (Admin only)
+    advisor_breakdown = []
+    if is_admin:
+        users_by_id = {u.id: u.full_name for u in db.query(User).all()}
+        by_adv: dict[int, dict] = {}
+        for c in calls:
+            sid = c.staff_id
+            if not sid:
+                continue
+            entry = by_adv.setdefault(sid, {"id": sid, "name": users_by_id.get(sid, f"User #{sid}"), "calls": 0, "seconds": 0})
+            entry["calls"] += 1
+            entry["seconds"] += max(0, int(c.duration_seconds or 0))
+        advisor_breakdown = sorted(by_adv.values(), key=lambda x: x["seconds"], reverse=True)
+        for ab in advisor_breakdown:
+            ab["formatted"] = _fmt_hhmmss(ab["seconds"])
+            ab["minutes"] = round(ab["seconds"] / 60.0, 1)
+
+    return {
+        "mode": mode,
+        "label": label,
+        "anchor_date": anchor.isoformat(),
+        "total_calls": total_calls,
+        "connected_calls": connected_calls,
+        "total_seconds": total_seconds,
+        "total_formatted": _fmt_hhmmss(total_seconds),
+        "avg_seconds": avg_seconds,
+        "avg_formatted": _fmt_hhmmss(avg_seconds),
+        "buckets": buckets,
+        "direction_breakdown": direction_breakdown,
+        "top_numbers": top_numbers,
+        "advisor_breakdown": advisor_breakdown,
+    }

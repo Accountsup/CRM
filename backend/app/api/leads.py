@@ -1,6 +1,6 @@
 import csv
 import io
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile, File
 from fastapi.responses import StreamingResponse
@@ -493,7 +493,28 @@ def sync_phone_contacts_and_calls(
         if len(digits) < 7:
             continue
         req_uid = f"sync_{current_user.id}_{cl.timestamp_ms}_{digits}"
-        if db.query(CallRequest).filter(CallRequest.request_uid == req_uid).first():
+        existing_req = db.query(CallRequest).filter(CallRequest.request_uid == req_uid).first()
+        real_dur = max(0, int(cl.duration_sec or 0))
+        if existing_req:
+            if real_dur > 0 and (existing_req.duration_seconds or 0) != real_dur:
+                existing_req.duration_seconds = real_dur
+            continue
+
+        call_dt = datetime.fromtimestamp(cl.timestamp_ms / 1000.0, tz=timezone.utc)
+        # If this exact call was initiated from CRM within +/- 120s, update its duration instead of duplicating
+        crm_match = (
+            db.query(CallRequest)
+            .filter(
+                CallRequest.staff_id == current_user.id,
+                CallRequest.requested_at >= call_dt - timedelta(seconds=120),
+                CallRequest.requested_at <= call_dt + timedelta(seconds=120),
+                ~CallRequest.request_uid.startswith("sync_"),
+            )
+            .all()
+        )
+        matched_crm = next((cr for cr in crm_match if _normalize_digits(cr.phone_number) == digits), None)
+        if matched_crm:
+            matched_crm.duration_seconds = real_dur
             continue
 
         lead = by_digits.get(digits)
@@ -503,7 +524,7 @@ def sync_phone_contacts_and_calls(
                 customer_name=c_name,
                 mobile_number=cl.phone.strip(),
                 lead_source="Phone Sync",
-                lead_status="Contacted" if cl.duration_sec > 0 else "New",
+                lead_status="Not Connected" if cl.duration_sec <= 0 else "New",
                 assigned_to_id=current_user.id,
                 created_by_id=current_user.id,
                 updated_by_id=current_user.id,
@@ -512,7 +533,6 @@ def sync_phone_contacts_and_calls(
             db.flush()
             by_digits[digits] = lead
 
-        call_dt = datetime.fromtimestamp(cl.timestamp_ms / 1000.0, tz=timezone.utc)
         call_req = CallRequest(
             request_uid=req_uid,
             lead_id=lead.id,
@@ -520,6 +540,7 @@ def sync_phone_contacts_and_calls(
             customer_name=lead.customer_name,
             phone_number=cl.phone.strip(),
             status=cl.call_type,
+            duration_seconds=real_dur,
             requested_at=call_dt,
         )
         db.add(call_req)

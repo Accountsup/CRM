@@ -244,9 +244,10 @@ def log_call_outcome(call_request_id: int, payload: CallOutcomeCreate, db: Sessi
     if lead:
         lead.last_contact_date = datetime.now(timezone.utc)
         outcome_to_status = {
-            "Not Contacted": "Not Contacted",
-            "Not Picked": "Not Contacted",
-            "No Response": "Not Contacted",
+            "Not Connected": "Not Connected",
+            "Not Contacted": "Not Connected",
+            "Not Picked": "Not Connected",
+            "No Response": "Not Connected",
             "Interested": "Interested",
             "Not Interested": "Not Interested",
             "Follow-up Required": "Follow-up Required",
@@ -255,6 +256,7 @@ def log_call_outcome(call_request_id: int, payload: CallOutcomeCreate, db: Sessi
             "Busy": "Busy / Switched Off",
             "Switched Off": "Busy / Switched Off",
             "Not Reachable": "Not Reachable",
+            "Call Cut": "Call Cut",
             "Account Opened": "Account Opened",
             "Converted": "Account Opened",
         }
@@ -382,6 +384,31 @@ def get_call_status(call_request_id: int, db: Session = Depends(get_db), current
         "recording_status": "Uploaded" if (c.call_log and c.call_log.recording_filename) else c.recording_status,
         "has_disposition": c.call_log is not None,
     }
+
+
+class ExactDurationUpdate(BaseModel):
+    duration_seconds: int
+    call_type: Optional[str] = None
+
+
+@router.post("/{call_request_id}/duration")
+def update_exact_call_duration(
+    call_request_id: int,
+    payload: ExactDurationUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(_resolve_user_or_device),
+):
+    """Save the exact call duration read from Android's native CallLog.Calls.DURATION."""
+    call_req = db.query(CallRequest).filter(CallRequest.id == call_request_id).first()
+    if not call_req:
+        raise HTTPException(status_code=404, detail="Call request not found.")
+    if current_user.role.name != "ADMIN" and call_req.staff_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized.")
+    call_req.duration_seconds = max(0, int(payload.duration_seconds or 0))
+    if payload.call_type:
+        call_req.status = payload.call_type
+    db.commit()
+    return {"id": call_req.id, "duration_seconds": call_req.duration_seconds}
 
 
 @router.post("/{call_request_id}/recording-status")

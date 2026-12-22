@@ -138,8 +138,13 @@ class CallService : Service() {
                 if (wasOffhook) {
                     wasOffhook = false
                     val uid = activeRequestUid
+                    val targetCallId = lastCallRequestId
                     activeRequestUid = ""
                     wsManager.sendEvent("CALL_ENDED", uid)
+                    // Wait ~2s for Android to write the real CallLog duration, then report it & sync recent calls
+                    handler.postDelayed({
+                        reportExactDurationAndSyncLogs(targetCallId)
+                    }, 2_200)
                     scheduleRecordingScan()
                 }
             }
@@ -359,6 +364,92 @@ class CallService : Service() {
                 }
             }
         })
+    }
+
+    private fun reportExactDurationAndSyncLogs(targetCallId: Int) {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) return
+        Thread {
+            try {
+                val callsArr = org.json.JSONArray()
+                var matchedDuration: Int? = null
+                var matchedType: String? = null
+                val minTimeMs = lastCallTimestamp - 15_000L
+
+                contentResolver.query(
+                    android.provider.CallLog.Calls.CONTENT_URI,
+                    arrayOf(
+                        android.provider.CallLog.Calls.CACHED_NAME,
+                        android.provider.CallLog.Calls.NUMBER,
+                        android.provider.CallLog.Calls.TYPE,
+                        android.provider.CallLog.Calls.DATE,
+                        android.provider.CallLog.Calls.DURATION
+                    ),
+                    null, null, "${android.provider.CallLog.Calls.DATE} DESC"
+                )?.use { cursor ->
+                    val nameIdx = cursor.getColumnIndex(android.provider.CallLog.Calls.CACHED_NAME)
+                    val numIdx = cursor.getColumnIndex(android.provider.CallLog.Calls.NUMBER)
+                    val typeIdx = cursor.getColumnIndex(android.provider.CallLog.Calls.TYPE)
+                    val dateIdx = cursor.getColumnIndex(android.provider.CallLog.Calls.DATE)
+                    val durIdx = cursor.getColumnIndex(android.provider.CallLog.Calls.DURATION)
+                    while (cursor.moveToNext() && callsArr.length() < 30) {
+                        val cName = if (nameIdx >= 0) cursor.getString(nameIdx) ?: "" else ""
+                        val num = if (numIdx >= 0) cursor.getString(numIdx)?.trim() ?: "" else ""
+                        val typeInt = if (typeIdx >= 0) cursor.getInt(typeIdx) else android.provider.CallLog.Calls.OUTGOING_TYPE
+                        val dateMs = if (dateIdx >= 0) cursor.getLong(dateIdx) else System.currentTimeMillis()
+                        val durSec = if (durIdx >= 0) cursor.getInt(durIdx) else 0
+                        val typeStr = when (typeInt) {
+                            android.provider.CallLog.Calls.INCOMING_TYPE -> "Incoming"
+                            android.provider.CallLog.Calls.MISSED_TYPE -> "Missed"
+                            else -> "Outgoing"
+                        }
+                        if (matchedDuration == null && dateMs >= minTimeMs) {
+                            matchedDuration = durSec
+                            matchedType = typeStr
+                        }
+                        if (num.length >= 7) {
+                            callsArr.put(JSONObject().apply {
+                                put("name", cName)
+                                put("phone", num)
+                                put("call_type", typeStr)
+                                put("timestamp_ms", dateMs)
+                                put("duration_sec", durSec)
+                            })
+                        }
+                    }
+                }
+
+                // 1. Report exact CallLog duration for this CRM call request
+                val devToken = prefs.deviceToken
+                if (targetCallId > 0 && matchedDuration != null && !devToken.isNullOrEmpty()) {
+                    val durBody = JSONObject().apply {
+                        put("duration_seconds", matchedDuration)
+                        if (matchedType != null) put("call_type", matchedType)
+                    }
+                    val req = Request.Builder()
+                        .url("${prefs.serverUrl}/api/calls/$targetCallId/duration")
+                        .addHeader("Authorization", "Bearer $devToken")
+                        .post(durBody.toString().toRequestBody("application/json".toMediaType()))
+                        .build()
+                    httpClient.newCall(req).execute().close()
+                }
+
+                // 2. Sync recent phone call logs (including unknown/non-lead numbers dialed outside CRM)
+                val jwt = prefs.jwtToken
+                if (callsArr.length() > 0 && !jwt.isNullOrEmpty()) {
+                    val syncBody = JSONObject().apply {
+                        put("contacts", org.json.JSONArray())
+                        put("call_logs", callsArr)
+                    }
+                    val syncReq = Request.Builder()
+                        .url("${prefs.serverUrl}/api/leads/sync-phone")
+                        .addHeader("Authorization", "Bearer $jwt")
+                        .post(syncBody.toString().toRequestBody("application/json".toMediaType()))
+                        .build()
+                    httpClient.newCall(syncReq).execute().close()
+                }
+            } catch (_: Exception) {
+            }
+        }.start()
     }
 
     private fun reportRecordingStatus(callReqId: Int, status: String, error: String?) {

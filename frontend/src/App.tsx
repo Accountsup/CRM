@@ -10,6 +10,7 @@ import { CallHistoryPage } from './pages/CallHistoryPage';
 import { StaffManagementPage } from './pages/StaffManagementPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { AccountOpenedPage } from './pages/AccountOpenedPage';
+import { TalkTimePage } from './pages/TalkTimePage';
 import { ContactDetailDrawer } from './components/ContactDetailDrawer';
 import { DiallerTarget } from './types';
 
@@ -56,6 +57,8 @@ const MainApp: React.FC = () => {
         return <CallHistoryPage onCallLead={setDiallerTarget} onOpenContact={setActiveContactId} />;
       case 'account_opened':
         return <AccountOpenedPage onCallLead={setDiallerTarget} onOpenContact={setActiveContactId} />;
+      case 'talk_time':
+        return <TalkTimePage isAdmin={user.role === 'ADMIN'} onBack={() => setActivePage('dashboard')} onCallLead={setDiallerTarget} />;
       case 'staff':
         return user.role === 'ADMIN' ? <StaffManagementPage /> : <StaffDashboard onNavigate={setActivePage} />;
       case 'settings':

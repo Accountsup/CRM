@@ -17,7 +17,7 @@ interface Props {
 }
 
 const SOURCES = ['Manual', 'WhatsApp', 'Website', 'Facebook', 'Instagram', 'Referral', 'Campaign', 'Other'];
-const STATUSES = ['New', 'Not Contacted', 'Interested', 'Not Interested', 'Follow-up Required', 'Busy / Switched Off', 'Not Reachable', 'Account Opened'];
+const STATUSES = ['New', 'Not Connected', 'Interested', 'Not Interested', 'Follow-up Required', 'Busy / Switched Off', 'Not Reachable', 'Call Cut', 'Account Opened'];
 const PRIORITIES = ['Low', 'Medium', 'High', 'Urgent'];
 
 export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onOpenContact }) => {
@@ -97,7 +97,7 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
     if (filterMode === 'unassigned') params.unassigned_only = true;
     const res = await api.get('/api/leads', { params });
     const rows: Lead[] = res.data;
-    const othersSet = new Set(['Busy / Switched Off', 'Not Reachable', 'Busy', 'Switched Off']);
+    const othersSet = new Set(['Busy / Switched Off', 'Not Reachable', 'Call Cut', 'Busy', 'Switched Off']);
     if (filterMode === 'contacts') {
       setLeads(rows.filter((l) => l.lead_source === 'Phone Sync' && !l.customer_name.startsWith('Unknown (')));
     } else if (filterMode === 'interested') {
@@ -109,12 +109,12 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
     } else if (filterMode === 'hot') {
       setLeads(rows.filter((l) => l.lead_status === 'Hot Lead'));
     } else if (filterMode === 'all') {
-      // Only New (top) & Not Contacted (bottom) remain in All Leads / My Leads
+      // Only New (top) & Not Connected (bottom) remain in All Leads / My Leads
       const active = rows
-        .filter((l) => l.lead_source !== 'Phone Sync' && l.lead_source !== 'Direct Dial' && (l.lead_status === 'New' || l.lead_status === 'Not Contacted'))
+        .filter((l) => l.lead_source !== 'Phone Sync' && l.lead_source !== 'Direct Dial' && (l.lead_status === 'New' || l.lead_status === 'Not Connected' || l.lead_status === 'Not Contacted'))
         .sort((a, b) => {
-          const aRank = a.lead_status === 'Not Contacted' ? 1 : 0;
-          const bRank = b.lead_status === 'Not Contacted' ? 1 : 0;
+          const aRank = a.lead_status === 'Not Connected' || a.lead_status === 'Not Contacted' ? 1 : 0;
+          const bRank = b.lead_status === 'Not Connected' || b.lead_status === 'Not Contacted' ? 1 : 0;
           return aRank - bRank;
         });
       setLeads(active);

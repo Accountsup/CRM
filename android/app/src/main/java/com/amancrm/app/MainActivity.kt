@@ -147,6 +147,11 @@ class MainActivity : AppCompatActivity() {
             registerReceiver(statusReceiver, filter)
         }
         tvStatus.text = "Status: ${CallService.currentStatus}"
+        val jwt = prefs.jwtToken
+        if (!jwt.isNullOrEmpty()) {
+            syncPhoneContactsAndCalls(prefs.serverUrl, jwt)
+        }
+        checkForAppUpdate()
     }
 
     override fun onPause() {

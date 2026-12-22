@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Users, Contact, ThumbsUp, ThumbsDown, CalendarClock,
-  PhoneCall, Award, Smartphone, X, Wifi, WifiOff
+  PhoneCall, Clock, Smartphone, X, Wifi, WifiOff
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
@@ -46,7 +46,7 @@ export const StaffDashboard: React.FC<Props> = ({ onNavigate }) => {
     { label: 'Not Interested', value: c.not_interested_leads ?? 0, sub: 'Closed prospects', icon: ThumbsDown, bg: 'bg-rose-50 text-rose-700', onClick: () => onNavigate?.('not_interested') },
     { label: 'Calls Today', value: c.calls_today ?? 0, sub: '12:00 AM – 11:59 PM', icon: PhoneCall, bg: 'bg-emerald-50 text-emerald-700', onClick: () => onNavigate?.('calls') },
     { label: 'Follow-ups', value: c.followups_pending ?? c.followups_today ?? 0, sub: `${c.followups_today ?? 0} due today`, icon: CalendarClock, bg: 'bg-purple-50 text-purple-700', onClick: () => onNavigate?.('followups') },
-    { label: 'Account Opened', value: c.converted_leads ?? 0, sub: 'Converted clients', icon: Award, bg: 'bg-lime-50 text-emerald-700', onClick: () => onNavigate?.('account_opened') },
+    { label: 'Talk Time', value: c.talk_time_formatted || '00:00:00', sub: 'Click for full analytics', icon: Clock, bg: 'bg-amber-50 text-amber-700', onClick: () => onNavigate?.('talk_time') },
     {
       label: 'Device Status',
       value: data.device_online ? 'Online' : 'Offline',

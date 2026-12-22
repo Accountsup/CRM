@@ -86,12 +86,12 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate }) => {
       target: 'account_opened',
     },
     {
-      label: 'Avg. Call Duration',
-      value: c.avg_call_duration_formatted || '00:00:00',
-      sub: 'Connected calls avg',
+      label: 'Talk Time Today',
+      value: c.talk_time_today_formatted || c.avg_call_duration_formatted || '00:00:00',
+      sub: 'Click for Callyzer analytics',
       icon: Clock,
       bg: 'bg-amber-50 text-amber-700',
-      target: 'calls',
+      target: 'talk_time',
     },
     {
       label: 'Active Advisors',

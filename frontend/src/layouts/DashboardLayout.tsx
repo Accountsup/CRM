@@ -1,20 +1,21 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   LayoutDashboard, Users, UserPlus, PhoneCall, CalendarClock,
   Settings, LogOut, Menu, X, ShieldCheck, Smartphone, Contact, Bell, Award,
-  ThumbsUp, ThumbsDown, PhoneOff
+  ThumbsUp, ThumbsDown, PhoneOff, MessageSquareText, Search
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/api';
 import { FloatingDialler } from '../components/FloatingDialler';
 import { DiallerTarget } from '../types';
-import { formatTime12h } from '../utils/format';
+import { formatTime12h, formatPhone } from '../utils/format';
 
 interface Props {
   activePage: string;
   onNavigate: (page: string) => void;
   diallerTarget: DiallerTarget | null;
   onClearDiallerTarget: () => void;
+  onOpenContact?: (leadId: number) => void;
   children: React.ReactNode;
 }
 
@@ -23,6 +24,7 @@ export const DashboardLayout: React.FC<Props> = ({
   onNavigate,
   diallerTarget,
   onClearDiallerTarget,
+  onOpenContact,
   children,
 }) => {
   const { user, logout, isImpersonating, returnToAdmin } = useAuth();
@@ -30,6 +32,44 @@ export const DashboardLayout: React.FC<Props> = ({
   const [dueReminder, setDueReminder] = useState<any | null>(null);
   const [dismissedIds, setDismissedIds] = useState<number[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});
+  const [globalQuery, setGlobalQuery] = useState('');
+  const [globalResults, setGlobalResults] = useState<any[]>([]);
+  const [showGlobalDrop, setShowGlobalDrop] = useState(false);
+  const globalInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        globalInputRef.current?.focus();
+      }
+      if (e.key === 'Escape') {
+        setShowGlobalDrop(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  useEffect(() => {
+    const q = globalQuery.trim();
+    if (q.length < 2) {
+      setGlobalResults([]);
+      setShowGlobalDrop(false);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const res = await api.get('/api/leads', { params: { search: q } });
+        const rows = Array.isArray(res.data) ? res.data.slice(0, 8) : [];
+        setGlobalResults(rows);
+        setShowGlobalDrop(true);
+      } catch {
+        setGlobalResults([]);
+      }
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [globalQuery]);
   const [uiConfig, setUiConfig] = useState<any>({
     show_leads: true,
     show_contacts: true,
@@ -98,6 +138,7 @@ export const DashboardLayout: React.FC<Props> = ({
     { id: 'not_interested', label: 'Not Interested', icon: ThumbsDown, dot: 'bg-rose-500', badge: 'bg-rose-100 text-rose-800', countKey: 'not_interested' },
     { id: 'others', label: 'Others', icon: PhoneOff, dot: 'bg-slate-500', badge: 'bg-slate-200 text-slate-700', countKey: 'others' },
     { id: 'account_opened', label: 'Account Opened', icon: Award, dot: 'bg-emerald-500', badge: 'bg-emerald-100 text-emerald-800', countKey: 'account_opened' },
+    { id: 'chat', label: 'Team Chat', icon: MessageSquareText, dot: 'bg-teal-500', badge: 'bg-teal-100 text-teal-800', countKey: '' },
     { id: 'staff', label: 'Advisors & Devices', icon: ShieldCheck, dot: '', badge: '', countKey: '' },
     { id: 'settings', label: 'Settings & Backups', icon: Settings, dot: '', badge: '', countKey: '' },
   ];
@@ -112,6 +153,7 @@ export const DashboardLayout: React.FC<Props> = ({
     { id: 'not_interested', label: 'Not Interested', icon: ThumbsDown, dot: 'bg-rose-500', badge: 'bg-rose-100 text-rose-800', countKey: 'not_interested', perm: 'show_leads' },
     { id: 'others', label: 'Others', icon: PhoneOff, dot: 'bg-slate-500', badge: 'bg-slate-200 text-slate-700', countKey: 'others', perm: 'show_leads' },
     { id: 'account_opened', label: 'Account Opened', icon: Award, dot: 'bg-emerald-500', badge: 'bg-emerald-100 text-emerald-800', countKey: 'account_opened', perm: 'show_account_opened' },
+    { id: 'chat', label: 'Team Chat', icon: MessageSquareText, dot: 'bg-teal-500', badge: 'bg-teal-100 text-teal-800', countKey: '', perm: '' },
   ];
   const staffNav = staffNavAll.filter((n) => !n.perm || uiConfig[n.perm] !== false);
 
@@ -209,11 +251,77 @@ export const DashboardLayout: React.FC<Props> = ({
             >
               <Menu className="w-5 h-5 text-slate-700" />
             </button>
-            <div className="min-w-0">
+            <div className="min-w-0 shrink-0">
               <h1 className="text-sm sm:text-base font-bold text-slate-900 truncate">
                 {navItems.find((n) => n.id === activePage)?.label || 'MO CRM'}
               </h1>
             </div>
+          </div>
+
+          {/* Global Instant Search Bar (Ctrl + K) */}
+          <div className="relative flex-1 max-w-md hidden sm:block mx-2">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              ref={globalInputRef}
+              id="global-crm-search"
+              name="global_crm_search"
+              type="text"
+              value={globalQuery}
+              onChange={(e) => setGlobalQuery(e.target.value)}
+              onFocus={() => globalResults.length > 0 && setShowGlobalDrop(true)}
+              onBlur={() => setTimeout(() => setShowGlobalDrop(false), 180)}
+              placeholder="Search any name, phone or client code... (Ctrl+K)"
+              className="w-full pl-8 pr-7 py-1.5 text-xs bg-slate-100 hover:bg-slate-200/70 focus:bg-white border border-slate-200 focus:border-indigo-400 rounded-full focus:outline-none focus:ring-2 focus:ring-indigo-100 transition"
+            />
+            {globalQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  setGlobalQuery('');
+                  setGlobalResults([]);
+                  setShowGlobalDrop(false);
+                }}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {showGlobalDrop && (
+              <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden max-h-80 overflow-y-auto">
+                {globalResults.length === 0 ? (
+                  <div className="px-4 py-3 text-xs text-slate-400 text-center">No matching contacts found.</div>
+                ) : (
+                  globalResults.map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        onOpenContact?.(r.id);
+                        setShowGlobalDrop(false);
+                        setGlobalQuery('');
+                      }}
+                      className="w-full px-4 py-2.5 text-left hover:bg-indigo-50 border-b border-slate-100 last:border-b-0 flex items-center justify-between gap-2 transition"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-900 truncate">
+                          {r.customer_name}
+                          {r.client_code && (
+                            <span className="ml-1.5 font-mono text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              {r.client_code}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] font-mono text-slate-500">{formatPhone(r.mobile_number)}</div>
+                      </div>
+                      <span className="shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                        {r.lead_source === 'Phone Sync' ? 'Contact' : r.lead_status}
+                      </span>
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">

@@ -220,3 +220,18 @@ class ApplicationSetting(Base):
     key = Column(String(80), unique=True, nullable=False, index=True)
     value = Column(Text, nullable=True)
     updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class ChatMessage(Base):
+    __tablename__ = "chat_messages"
+
+    id = Column(Integer, primary_key=True, index=True)
+    sender_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    sender_name = Column(String(120), nullable=False)
+    sender_role = Column(String(32), nullable=False, default="ADVISOR")
+    message = Column(Text, nullable=True)
+    file_name = Column(String(255), nullable=True)
+    file_stored_name = Column(String(255), nullable=True)
+    file_mime = Column(String(120), nullable=True)
+    file_size = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)

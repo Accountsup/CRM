@@ -5,6 +5,8 @@ __pycache__/
 venv/
 *.db
 backend/backups/
+backend/recordings/
+backend/chat_uploads/
 .pytest_cache/
 
 # Node / Frontend

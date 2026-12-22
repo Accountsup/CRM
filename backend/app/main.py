@@ -6,7 +6,7 @@ from app.config import settings
 from app.database.session import engine, Base, SessionLocal
 from app.models.models import Role, AndroidDevice, DeviceSession, CallRequest
 from app.websocket.manager import manager
-from app.api import auth, users, leads, followups, calls, devices, dashboard, settings as settings_api
+from app.api import auth, users, leads, followups, calls, devices, dashboard, chat, settings as settings_api
 
 app = FastAPI(title=settings.APP_NAME, version=settings.APP_VERSION)
 
@@ -25,6 +25,7 @@ app.include_router(followups.router)
 app.include_router(calls.router)
 app.include_router(devices.router)
 app.include_router(dashboard.router)
+app.include_router(chat.router)
 app.include_router(settings_api.router)
 
 
@@ -119,10 +120,10 @@ def health_check():
 def get_app_version():
     """Latest Android APK version info used by the in-app self-updater."""
     return {
-        "version_code": 5,
-        "version_name": "1.3.0",
+        "version_code": 6,
+        "version_name": "1.4.0",
         "apk_url": "https://accountsup.com/CRM/mo-crm.apk",
-        "release_notes": "Auto-uploads ALL old & new call recordings (CRM & direct phone calls) with smart duplicate protection.",
+        "release_notes": "Local 5-minute callback alarms on Android, Team Chat, waveform audio player & global search.",
     }
 
 

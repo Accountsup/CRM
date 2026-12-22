@@ -11,6 +11,7 @@ import { StaffManagementPage } from './pages/StaffManagementPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { AccountOpenedPage } from './pages/AccountOpenedPage';
 import { TalkTimePage } from './pages/TalkTimePage';
+import { TeamChatPage } from './pages/TeamChatPage';
 import { ContactDetailDrawer } from './components/ContactDetailDrawer';
 import { DiallerTarget } from './types';
 
@@ -59,6 +60,8 @@ const MainApp: React.FC = () => {
         return <AccountOpenedPage onCallLead={setDiallerTarget} onOpenContact={setActiveContactId} />;
       case 'talk_time':
         return <TalkTimePage isAdmin={user.role === 'ADMIN'} onBack={() => setActivePage('dashboard')} onCallLead={setDiallerTarget} />;
+      case 'chat':
+        return <TeamChatPage />;
       case 'staff':
         return user.role === 'ADMIN' ? <StaffManagementPage /> : <StaffDashboard onNavigate={setActivePage} />;
       case 'settings':
@@ -74,6 +77,7 @@ const MainApp: React.FC = () => {
       onNavigate={setActivePage}
       diallerTarget={diallerTarget}
       onClearDiallerTarget={() => setDiallerTarget(null)}
+      onOpenContact={setActiveContactId}
     >
       {renderPage()}
       <ContactDetailDrawer

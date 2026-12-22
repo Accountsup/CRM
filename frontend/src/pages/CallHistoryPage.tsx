@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { Phone, UserPlus, X, Download, Search, ChevronLeft, ChevronRight, ArrowUpRight, ArrowDownLeft, PhoneMissed } from 'lucide-react';
+import { Phone, UserPlus, X, Download, Search, ChevronLeft, ChevronRight, ArrowUpRight, ArrowDownLeft, PhoneMissed, Play } from 'lucide-react';
 import { WhatsAppIcon } from '../components/WhatsAppIcon';
+import { RecordingPlayerModal } from '../components/RecordingPlayerModal';
 import { api, getApiBaseUrl } from '../services/api';
 import { CallHistoryItem, DiallerTarget } from '../types';
 import { useAuth } from '../contexts/AuthContext';
@@ -30,6 +31,7 @@ export const CallHistoryPage: React.FC<Props> = ({ onCallLead, onOpenContact }) 
   const [saveNotice, setSaveNotice] = useState('');
   const [saving, setSaving] = useState(false);
   const [waModalTarget, setWaModalTarget] = useState<WhatsAppTarget | null>(null);
+  const [playerTarget, setPlayerTarget] = useState<{ url: string; downloadUrl: string; title: string; subtitle: string } | null>(null);
 
   const load = async () => {
     try {
@@ -321,12 +323,23 @@ export const CallHistoryPage: React.FC<Props> = ({ onCallLead, onOpenContact }) 
                       </span>
                       {c.has_recording && (
                         <div className="flex items-center gap-1.5">
-                          <audio
-                            controls
-                            preload="metadata"
-                            className="h-7 w-40"
-                            src={`${getApiBaseUrl()}/api/calls/${c.id}/recording?token=${encodeURIComponent(token || '')}`}
-                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const base = `${getApiBaseUrl()}/api/calls/${c.id}/recording?token=${encodeURIComponent(token || '')}`;
+                              setPlayerTarget({
+                                url: base,
+                                downloadUrl: `${base}&download=1`,
+                                title: !c.customer_name || c.customer_name.startsWith('Unknown (') ? 'Unknown Number' : c.customer_name,
+                                subtitle: c.phone_number,
+                              });
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-950 hover:bg-indigo-900 text-white text-[11px] font-semibold shadow-sm"
+                            title="Play recording with sound waveform"
+                          >
+                            <Play className="w-3 h-3" />
+                            Play
+                          </button>
                           <a
                             href={`${getApiBaseUrl()}/api/calls/${c.id}/recording?token=${encodeURIComponent(token || '')}&download=1`}
                             className="p-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600"
@@ -539,6 +552,13 @@ export const CallHistoryPage: React.FC<Props> = ({ onCallLead, onOpenContact }) 
         </div>
       )}
       <WhatsAppModal target={waModalTarget} onClose={() => setWaModalTarget(null)} />
+      <RecordingPlayerModal
+        url={playerTarget?.url || null}
+        downloadUrl={playerTarget?.downloadUrl || null}
+        title={playerTarget?.title}
+        subtitle={playerTarget?.subtitle}
+        onClose={() => setPlayerTarget(null)}
+      />
     </div>
   );
 };

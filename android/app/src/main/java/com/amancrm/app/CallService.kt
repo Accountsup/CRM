@@ -104,6 +104,8 @@ class CallService : Service() {
                 endActiveCall()
             },
             onFollowupReminder = { name, phone, date, time, remarks ->
+                // Schedule a local Android alarm 5 minutes before the callback time (IST)
+                scheduleFiveMinCallbackAlarm(name, phone, date, time, remarks)
                 val nm = getSystemService(NotificationManager::class.java)
                 val notif = NotificationCompat.Builder(this, CHANNEL_ID)
                     .setContentTitle("Callback Scheduled: $name")
@@ -182,6 +184,43 @@ class CallService : Service() {
                     }, 4_500)
                 }
             }
+        }
+    }
+
+    private fun scheduleFiveMinCallbackAlarm(
+        name: String,
+        phone: String,
+        dateStr: String,
+        timeStr: String,
+        remarks: String
+    ) {
+        if (dateStr.isEmpty() || timeStr.isEmpty()) return
+        try {
+            val sdf = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US)
+            sdf.timeZone = java.util.TimeZone.getTimeZone("Asia/Kolkata")
+            val targetDt = sdf.parse("$dateStr ${timeStr.take(5)}") ?: return
+            val alarmTimeMs = targetDt.time - (5L * 60L * 1000L) // 5 minutes before
+            if (alarmTimeMs <= System.currentTimeMillis()) return
+
+            val am = getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
+            val intent = Intent(this, FollowUpAlarmReceiver::class.java).apply {
+                putExtra("customer_name", name)
+                putExtra("phone_number", phone)
+                putExtra("remarks", remarks)
+            }
+            val reqCode = (dateStr + timeStr + phone).hashCode()
+            val pi = android.app.PendingIntent.getBroadcast(
+                this,
+                reqCode,
+                intent,
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) {
+                am.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, alarmTimeMs, pi)
+            } else {
+                am.setExactAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, alarmTimeMs, pi)
+            }
+        } catch (_: Exception) {
         }
     }
 

@@ -676,11 +676,15 @@ def google_sheet_full_sync(
 
     rows = payload.get("rows") or []
     sheet_digits: set[str] = set()
-    all_leads = db.query(Lead).all()
+    # Scope to THIS advisor's leads so another advisor's Phone Sync contact never swallows a Google Sheet lead
+    all_leads = db.query(Lead).filter(Lead.assigned_to_id == staff.id).all()
     by_digits: dict[str, Lead] = {}
     for l in all_leads:
         d = _normalize_digits(l.mobile_number)
-        if d:
+        if not d:
+            continue
+        # Prefer existing Google Sheet row if both exist
+        if d not in by_digits or l.lead_source == "Google Sheet":
             by_digits[d] = l
 
     created = 0
@@ -696,7 +700,10 @@ def google_sheet_full_sync(
         existing = by_digits.get(digits)
         if existing:
             changed = False
-            if existing.customer_name != name:
+            if existing.lead_source in ("Phone Sync", "Direct Dial") and existing.lead_status in ("New", "Not Connected", "Not Contacted"):
+                existing.lead_source = "Google Sheet"
+                changed = True
+            if existing.customer_name != name and not (existing.customer_name and not existing.customer_name.startswith("Unknown (") and name.startswith("Unknown (")):
                 existing.customer_name = name
                 changed = True
             if alt_mobile and existing.alternate_mobile != alt_mobile:

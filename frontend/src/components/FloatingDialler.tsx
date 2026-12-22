@@ -167,9 +167,17 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
     const timer = setTimeout(async () => {
       try {
         const res = await api.get('/api/leads', { params: { search: term } });
-        const rows = Array.isArray(res.data)
+        const rawRows = Array.isArray(res.data)
           ? res.data.filter((l: any) => l.customer_name && !l.customer_name.startsWith('Unknown ('))
           : [];
+        const seenNums = new Set<string>();
+        const rows = rawRows.filter((l: any) => {
+          const d = (l.mobile_number || '').replace(/\D/g, '');
+          const key = d.length >= 10 ? d.slice(-10) : d;
+          if (!key || seenNums.has(key)) return false;
+          seenNums.add(key);
+          return true;
+        });
         setSearchMatches(rows.slice(0, 6));
         setShowSuggestions(rows.length > 0);
         // Exact/full match auto-fills name right above input

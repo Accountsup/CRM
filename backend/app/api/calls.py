@@ -138,15 +138,16 @@ async def request_call(payload: CallRequestCreate, db: Session = Depends(get_db)
     if len(phone) < 7:
         raise HTTPException(status_code=400, detail="Invalid phone number.")
 
+    lead = None
     if payload.lead_id is not None:
-        lead = db.query(Lead).filter(Lead.id == payload.lead_id).first()
-        if not lead:
-            raise HTTPException(status_code=404, detail="Lead not found.")
-        if current_user.role.name != "ADMIN" and lead.assigned_to_id != current_user.id:
-            raise HTTPException(status_code=403, detail="You can only call leads assigned to you.")
-    else:
-        # Strict advisor isolation: only match numbers already assigned to THIS user.
-        # Never block or reveal that a number exists in another advisor's leads/contacts.
+        candidate = db.query(Lead).filter(Lead.id == payload.lead_id).first()
+        if candidate and (current_user.role.name == "ADMIN" or candidate.assigned_to_id == current_user.id):
+            lead = candidate
+
+    if not lead:
+        # Strict advisor privacy, zero dialing boundaries:
+        # Only match a lead already assigned to THIS user; otherwise create a private Direct Dial entry.
+        # Any advisor can dial any random number without ever being blocked or seeing another advisor's lead.
         lead = (
             db.query(Lead)
             .filter(Lead.mobile_number == phone, Lead.assigned_to_id == current_user.id)

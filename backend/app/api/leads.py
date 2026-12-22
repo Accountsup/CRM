@@ -584,11 +584,11 @@ def google_sheet_webhook(
     if not provided or provided != expected:
         raise HTTPException(status_code=401, detail="Invalid webhook secret.")
 
-    name = str(payload.get("customer_name") or "").strip()[:150]
     raw_mobile = str(payload.get("mobile_number") or "").strip()
     mobile, alt_mobile = _split_phones(raw_mobile)
-    if not name or len(_normalize_digits(mobile)) < 7:
-        raise HTTPException(status_code=400, detail="customer_name and valid mobile_number are required.")
+    if len(_normalize_digits(mobile)) < 7:
+        raise HTTPException(status_code=400, detail="valid mobile_number is required.")
+    name = str(payload.get("customer_name") or "").strip()[:150] or f"Unknown ({mobile})"
 
     digits = _normalize_digits(mobile)
     assigned_id = None
@@ -686,12 +686,12 @@ def google_sheet_full_sync(
     created = 0
     updated = 0
     for r in rows:
-        name = str(r.get("customer_name") or "").strip()[:150]
         raw_mobile = str(r.get("mobile_number") or "").strip()
         mobile, alt_mobile = _split_phones(raw_mobile)
         digits = _normalize_digits(mobile)
-        if not name or len(digits) < 7:
+        if len(digits) < 7:
             continue
+        name = str(r.get("customer_name") or "").strip()[:150] or f"Unknown ({mobile})"
         sheet_digits.add(digits)
         existing = by_digits.get(digits)
         if existing:

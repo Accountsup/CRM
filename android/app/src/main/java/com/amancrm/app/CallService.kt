@@ -45,6 +45,7 @@ class CallService : Service() {
     private var lastCallRequestId: Int = -1
     private var activeRequestUid: String = ""
     private var wasOffhook: Boolean = false
+    private var wasAnyCallActive: Boolean = false
     private var lastCallTimestamp: Long = 0L
     private val uploadedFiles = HashSet<String>()
     private var telephonyManager: TelephonyManager? = null
@@ -126,26 +127,36 @@ class CallService : Service() {
     }
 
     private fun handlePhoneState(state: Int) {
-        if (activeRequestUid.isEmpty()) return
         when (state) {
+            TelephonyManager.CALL_STATE_RINGING -> {
+                wasAnyCallActive = true
+            }
             TelephonyManager.CALL_STATE_OFFHOOK -> {
-                if (!wasOffhook) {
+                wasAnyCallActive = true
+                if (activeRequestUid.isNotEmpty() && !wasOffhook) {
                     wasOffhook = true
                     wsManager.sendEvent("CALL_CONNECTED", activeRequestUid)
                 }
             }
             TelephonyManager.CALL_STATE_IDLE -> {
-                if (wasOffhook) {
+                if (activeRequestUid.isNotEmpty() && wasOffhook) {
                     wasOffhook = false
+                    wasAnyCallActive = false
                     val uid = activeRequestUid
                     val targetCallId = lastCallRequestId
                     activeRequestUid = ""
                     wsManager.sendEvent("CALL_ENDED", uid)
-                    // Wait ~2s for Android to write the real CallLog duration, then report it & sync recent calls
+                    // Wait ~2.2s for Android to write real CallLog duration, then report it & sync recent calls
                     handler.postDelayed({
                         reportExactDurationAndSyncLogs(targetCallId)
                     }, 2_200)
                     scheduleRecordingScan()
+                } else if (wasAnyCallActive) {
+                    // Direct phone call / incoming / missed call outside CRM: sync CallLog immediately!
+                    wasAnyCallActive = false
+                    handler.postDelayed({
+                        reportExactDurationAndSyncLogs(-1)
+                    }, 2_200)
                 }
             }
         }

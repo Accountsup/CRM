@@ -13,13 +13,14 @@ interface Props {
 }
 
 const DISPOSITIONS = [
-  'Not Connected',
+  'Not Picked',
   'Interested',
   'Not Interested',
   'Follow-up Required',
   'Busy / Switched Off',
   'Not Reachable',
   'Call Cut',
+  'Regular Client',
 ];
 
 function formatDuration(totalSeconds: number): string {

@@ -246,10 +246,10 @@ def log_call_outcome(call_request_id: int, payload: CallOutcomeCreate, db: Sessi
     if lead:
         lead.last_contact_date = datetime.now(timezone.utc)
         outcome_to_status = {
-            "Not Connected": "Not Connected",
-            "Not Contacted": "Not Connected",
-            "Not Picked": "Not Connected",
-            "No Response": "Not Connected",
+            "Not Picked": "Not Picked",
+            "Not Connected": "Not Picked",
+            "Not Contacted": "Not Picked",
+            "No Response": "Not Picked",
             "Interested": "Interested",
             "Not Interested": "Not Interested",
             "Follow-up Required": "Follow-up Required",
@@ -259,6 +259,7 @@ def log_call_outcome(call_request_id: int, payload: CallOutcomeCreate, db: Sessi
             "Switched Off": "Busy / Switched Off",
             "Not Reachable": "Not Reachable",
             "Call Cut": "Call Cut",
+            "Regular Client": "Regular Client",
             "Account Opened": "Account Opened",
             "Converted": "Account Opened",
         }

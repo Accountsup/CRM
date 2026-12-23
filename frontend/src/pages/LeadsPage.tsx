@@ -17,7 +17,8 @@ interface Props {
 }
 
 const SOURCES = ['Manual', 'WhatsApp', 'Website', 'Facebook', 'Instagram', 'Referral', 'Campaign', 'Other'];
-const STATUSES = ['New', 'Not Connected', 'Interested', 'Not Interested', 'Follow-up Required', 'Busy / Switched Off', 'Not Reachable', 'Call Cut', 'Account Opened'];
+const STATUSES = ['New', 'Not Picked', 'Interested', 'Not Interested', 'Follow-up Required', 'Busy / Switched Off', 'Not Reachable', 'Call Cut', 'Regular Client', 'Account Opened'];
+const OTHERS_TABS = ['All', 'Not Picked', 'Regular Client', 'Call Cut', 'Busy / Switched Off', 'Not Reachable'] as const;
 const PRIORITIES = ['Low', 'Medium', 'High', 'Urgent'];
 
 export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onOpenContact }) => {
@@ -25,6 +26,7 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
   const isAdmin = user?.role === 'ADMIN';
 
   const [leads, setLeads] = useState<Lead[]>([]);
+  const [othersSubTab, setOthersSubTab] = useState<string>('All');
   const [staffList, setStaffList] = useState<User[]>([]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState(filterMode === 'hot' ? 'Hot Lead' : '');
@@ -97,7 +99,7 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
     if (filterMode === 'unassigned') params.unassigned_only = true;
     const res = await api.get('/api/leads', { params });
     const rows: Lead[] = res.data;
-    const othersSet = new Set(['Busy / Switched Off', 'Not Reachable', 'Call Cut', 'Busy', 'Switched Off']);
+    const othersSet = new Set(['Busy / Switched Off', 'Not Reachable', 'Call Cut', 'Not Picked', 'Regular Client', 'Not Connected', 'Not Contacted', 'Busy', 'Switched Off']);
     if (filterMode === 'contacts') {
       setLeads(rows.filter((l) => l.lead_source === 'Phone Sync' && !l.customer_name.startsWith('Unknown (')));
     } else if (filterMode === 'interested') {
@@ -109,15 +111,10 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
     } else if (filterMode === 'hot') {
       setLeads(rows.filter((l) => l.lead_status === 'Hot Lead'));
     } else if (filterMode === 'all') {
-      // Only New (top) & Not Connected (bottom) remain in All Leads / My Leads
-      const active = rows
-        .filter((l) => l.lead_source !== 'Phone Sync' && l.lead_source !== 'Direct Dial' && (l.lead_status === 'New' || l.lead_status === 'Not Connected' || l.lead_status === 'Not Contacted'))
-        .sort((a, b) => {
-          const aRank = a.lead_status === 'Not Connected' || a.lead_status === 'Not Contacted' ? 1 : 0;
-          const bRank = b.lead_status === 'Not Connected' || b.lead_status === 'Not Contacted' ? 1 : 0;
-          return aRank - bRank;
-        });
-      setLeads(active);
+      // Only New leads remain in All Leads / My Leads
+      setLeads(
+        rows.filter((l) => l.lead_source !== 'Phone Sync' && l.lead_source !== 'Direct Dial' && l.lead_status === 'New')
+      );
     } else {
       setLeads(rows);
     }
@@ -146,9 +143,36 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
     return names.sort();
   }, [leads]);
 
+  const othersTabCounts = useMemo(() => {
+    const counts: Record<string, number> = {
+      All: leads.length,
+      'Not Picked': 0,
+      'Regular Client': 0,
+      'Call Cut': 0,
+      'Busy / Switched Off': 0,
+      'Not Reachable': 0,
+    };
+    if (filterMode !== 'others') return counts;
+    for (const l of leads) {
+      const s = l.lead_status;
+      if (s === 'Not Picked' || s === 'Not Connected' || s === 'Not Contacted') counts['Not Picked']++;
+      else if (s === 'Regular Client') counts['Regular Client']++;
+      else if (s === 'Call Cut') counts['Call Cut']++;
+      else if (s === 'Busy / Switched Off' || s === 'Busy' || s === 'Switched Off') counts['Busy / Switched Off']++;
+      else if (s === 'Not Reachable') counts['Not Reachable']++;
+    }
+    return counts;
+  }, [leads, filterMode]);
+
   const filteredLeads = useMemo(() => {
     const q = search.trim().toLowerCase();
     return leads.filter((l) => {
+      if (filterMode === 'others' && othersSubTab !== 'All') {
+        const s = l.lead_status;
+        if (othersSubTab === 'Not Picked' && s !== 'Not Picked' && s !== 'Not Connected' && s !== 'Not Contacted') return false;
+        if (othersSubTab === 'Busy / Switched Off' && s !== 'Busy / Switched Off' && s !== 'Busy' && s !== 'Switched Off') return false;
+        if (othersSubTab !== 'Not Picked' && othersSubTab !== 'Busy / Switched Off' && s !== othersSubTab) return false;
+      }
       if (q) {
         const hay = `${l.customer_name} ${l.mobile_number} ${l.alternate_mobile || ''} ${l.city || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -159,7 +183,7 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
       if (selectedAssignees.length > 0 && !selectedAssignees.includes(l.assigned_to_name || 'Unassigned')) return false;
       return true;
     });
-  }, [leads, search, selectedSources, selectedPriorities, selectedStatuses, selectedAssignees]);
+  }, [leads, search, selectedSources, selectedPriorities, selectedStatuses, selectedAssignees, filterMode, othersSubTab]);
 
   const activeFilterCount = selectedSources.length + selectedPriorities.length + selectedStatuses.length + selectedAssignees.length;
 
@@ -347,6 +371,39 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
 
   return (
     <div className="space-y-4">
+      {/* Sub-Tabs for Others Section (Follow-ups style) */}
+      {filterMode === 'others' && (
+        <div className="flex flex-wrap gap-2">
+          {OTHERS_TABS.map((tab) => {
+            const active = othersSubTab === tab;
+            return (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => {
+                  setOthersSubTab(tab);
+                  setPage(1);
+                }}
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition border ${
+                  active
+                    ? 'bg-indigo-950 text-white border-transparent shadow-sm'
+                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <span>{tab}</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                    active ? 'bg-white/25 text-white' : 'bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  {othersTabCounts[tab] ?? 0}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Toolbar */}
       <div className="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center gap-2 justify-between">
         <div className="flex flex-wrap items-center gap-2">

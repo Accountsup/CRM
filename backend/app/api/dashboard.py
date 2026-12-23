@@ -199,11 +199,11 @@ def _build_staff_dashboard(db: Session, user_id: int) -> dict:
 
     all_rows = db.query(Lead).filter(Lead.assigned_to_id == user_id).all()
     opened_statuses = {"Account Opened", "Converted", "Success"}
-    others_statuses = {"Busy / Switched Off", "Not Reachable", "Call Cut", "Busy", "Switched Off"}
+    others_statuses = {"Busy / Switched Off", "Not Reachable", "Call Cut", "Not Picked", "Regular Client", "Not Connected", "Not Contacted", "Busy", "Switched Off"}
 
     my_leads_count = sum(
         1 for l in all_rows
-        if l.lead_source not in ("Phone Sync", "Direct Dial") and l.lead_status in ("New", "Not Connected", "Not Contacted")
+        if l.lead_source not in ("Phone Sync", "Direct Dial") and l.lead_status == "New"
     )
     contacts_count = sum(
         1 for l in all_rows
@@ -285,11 +285,11 @@ def sidebar_counts(db: Session = Depends(get_db), current_user: User = Depends(g
 
     all_leads = lead_q.all()
     opened_statuses = {"Account Opened", "Converted", "Success"}
-    others_statuses = {"Busy / Switched Off", "Not Reachable", "Call Cut", "Busy", "Switched Off"}
+    others_statuses = {"Busy / Switched Off", "Not Reachable", "Call Cut", "Not Picked", "Regular Client", "Not Connected", "Not Contacted", "Busy", "Switched Off"}
 
     my_leads_count = sum(
         1 for l in all_leads
-        if l.lead_source not in ("Phone Sync", "Direct Dial") and l.lead_status in ("New", "Not Connected", "Not Contacted")
+        if l.lead_source not in ("Phone Sync", "Direct Dial") and l.lead_status == "New"
     )
 
     contacts_count = sum(

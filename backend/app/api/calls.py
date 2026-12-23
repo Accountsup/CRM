@@ -597,34 +597,46 @@ async def upload_recording(
         db.commit()
         raise HTTPException(status_code=400, detail="Empty recording file.")
 
-    ext = Path(file.filename or "audio.m4a").suffix.lower() or ".m4a"
-    safe_name = f"call_{call_request_id}_{uuid.uuid4().hex[:8]}{ext}"
-    dest = RECORDINGS_DIR / safe_name
-    dest.write_bytes(content)
+    try:
+        RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
+        ext = Path(file.filename or "audio.m4a").suffix.lower() or ".m4a"
+        safe_name = f"call_{call_request_id}_{uuid.uuid4().hex[:8]}{ext}"
+        dest = RECORDINGS_DIR / safe_name
+        dest.write_bytes(content)
 
-    # Convert non-browser-friendly formats (.amr/.3gp/.aac/etc.) to .mp3 automatically
-    playable = _convert_to_mp3_if_needed(dest)
-    if playable != dest and playable.is_file():
+        # Convert non-browser-friendly formats (.amr/.3gp/.aac/etc.) to .mp3 automatically
+        playable = _convert_to_mp3_if_needed(dest)
+        if playable != dest and playable.is_file():
+            try:
+                dest.unlink(missing_ok=True)
+            except Exception:
+                pass
+            safe_name = playable.name
+
+        log = db.query(CallLog).filter(CallLog.call_request_id == call_req.id).first()
+        if not log:
+            log = CallLog(
+                call_request_id=call_req.id,
+                lead_id=call_req.lead_id,
+                staff_id=call_req.staff_id or current_user.id,
+                outcome="Connected",
+            )
+            db.add(log)
+        log.recording_filename = safe_name
+        call_req.recording_status = "Uploaded"
+        call_req.recording_error = None
+        db.commit()
+        return {"message": "Recording uploaded.", "filename": safe_name, "recording_status": "Uploaded"}
+    except Exception as exc:
+        db.rollback()
+        err_msg = str(exc)[:220]
         try:
-            dest.unlink(missing_ok=True)
+            call_req.recording_status = "Failed"
+            call_req.recording_error = f"Server error: {err_msg}"[:250]
+            db.commit()
         except Exception:
-            pass
-        safe_name = playable.name
-
-    log = db.query(CallLog).filter(CallLog.call_request_id == call_req.id).first()
-    if not log:
-        log = CallLog(
-            call_request_id=call_req.id,
-            lead_id=call_req.lead_id,
-            staff_id=call_req.staff_id or current_user.id,
-            outcome="Connected",
-        )
-        db.add(log)
-    log.recording_filename = safe_name
-    call_req.recording_status = "Uploaded"
-    call_req.recording_error = None
-    db.commit()
-    return {"message": "Recording uploaded.", "filename": safe_name, "recording_status": "Uploaded"}
+            db.rollback()
+        raise HTTPException(status_code=500, detail=err_msg)
 
 
 @router.get("/{call_request_id}/recording")

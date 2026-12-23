@@ -69,9 +69,19 @@ class CallService : Service() {
         recPrefs.edit().putStringSet("keys", current).apply()
     }
 
-    private fun extractPhoneFromName(fileName: String): String {
-        val match = Regex("(\\+?\\d[\\d\\s-]{7,14}\\d)").find(fileName)
-        return match?.value?.replace(Regex("[^0-9+]"), "") ?: ""
+    private fun extractPhoneAndNameFromFile(fileName: String): Pair<String, String> {
+        // Strip extension and trailing OEM date/time stamp like -2612231254 or _20261223_125400
+        val base = fileName.substringBeforeLast('.')
+            .replace(Regex("[-_]\\d{6,14}([-_]\\d{4,6})?$"), "")
+            .trim()
+        val phoneMatch = Regex("(\\+?91[\\s-]?)?([6-9]\\d{9})\\b").find(base)
+            ?: Regex("(\\+?\\d{10,12})").find(base)
+        if (phoneMatch != null) {
+            val digits = phoneMatch.value.replace(Regex("[^0-9+]"), "")
+            return Pair(digits, "")
+        }
+        // Otherwise treat cleaned stem (e.g. "Akash Amnk1929") as saved contact name
+        return Pair("", base)
     }
 
     override fun onCreate() {
@@ -558,11 +568,12 @@ class CallService : Service() {
 
     private fun uploadRecordingAutoSync(token: String, file: File, origName: String, timestampMs: Long): Boolean {
         return try {
-            val phone = extractPhoneFromName(origName)
+            val (phone, contactName) = extractPhoneAndNameFromFile(origName)
             val body = MultipartBody.Builder()
                 .setType(MultipartBody.FORM)
                 .addFormDataPart("file", origName, file.asRequestBody("audio/*".toMediaType()))
                 .addFormDataPart("phone_number", phone)
+                .addFormDataPart("contact_name", contactName)
                 .addFormDataPart("timestamp_ms", timestampMs.toString())
                 .build()
             val req = Request.Builder()

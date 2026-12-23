@@ -437,6 +437,7 @@ def update_recording_status(
 async def upload_recording_auto(
     file: UploadFile = File(...),
     phone_number: Optional[str] = Form(default=None),
+    contact_name: Optional[str] = Form(default=None),
     timestamp_ms: Optional[int] = Form(default=None),
     db: Session = Depends(get_db),
     current_user: User = Depends(_resolve_user_or_device),
@@ -507,6 +508,7 @@ async def upload_recording_auto(
         )
 
     if not target_req:
+        clean_name = (contact_name or "").strip()
         display_phone = (phone_number or "").strip() or "Recording"
         lead = None
         if phone_key:
@@ -515,9 +517,17 @@ async def upload_recording_auto(
                 if (ld[-10:] if len(ld) >= 10 else ld) == phone_key:
                     lead = l
                     break
+        elif clean_name:
+            lead = (
+                db.query(Lead)
+                .filter(Lead.assigned_to_id == current_user.id, Lead.customer_name.ilike(clean_name))
+                .first()
+            )
+            if lead and lead.mobile_number:
+                display_phone = lead.mobile_number
         if not lead:
             lead = Lead(
-                customer_name=f"Unknown ({display_phone})" if phone_key else Path(file.filename or "Call Recording").stem[:80],
+                customer_name=clean_name if clean_name else (f"Unknown ({display_phone})" if phone_key else Path(file.filename or "Call Recording").stem[:80]),
                 mobile_number=display_phone[:20],
                 lead_source="Phone Sync",
                 lead_status="New",

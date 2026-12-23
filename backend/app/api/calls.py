@@ -1,12 +1,13 @@
 import hashlib
 import shutil
 import subprocess
+import tempfile
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -16,6 +17,7 @@ from app.models.models import CallRequest, CallLog, Lead, User, AndroidDevice
 from app.schemas.schemas import CallRequestCreate, CallOutcomeCreate
 from app.security.auth import get_current_user, security_scheme, decode_access_token
 from app.websocket.manager import manager
+from app.services.r2_storage import is_r2_enabled, upload_bytes_to_r2, r2_object_exists, get_r2_object_bytes
 
 router = APIRouter(prefix="/api/calls", tags=["Calling System"])
 RECORDINGS_DIR = BASE_DIR / "recordings"
@@ -452,12 +454,18 @@ async def upload_recording_auto(
     ext = Path(file.filename or "audio.m4a").suffix.lower() or ".m4a"
     safe_stem = f"auto_{current_user.id}_{digest}"
 
-    # Duplicate check: skip if this exact file hash was already stored
-    for existing_file in RECORDINGS_DIR.glob(f"{safe_stem}.*"):
-        if existing_file.is_file():
-            return {"message": "Recording already uploaded.", "filename": existing_file.name, "recording_status": "Uploaded", "duplicate": True}
+    # Duplicate check: skip if this exact file hash was already stored (R2 or local)
+    if is_r2_enabled():
+        for check_ext in (".mp3", ext):
+            if r2_object_exists(f"{safe_stem}{check_ext}"):
+                return {"message": "Recording already uploaded.", "filename": f"{safe_stem}{check_ext}", "recording_status": "Uploaded", "duplicate": True}
+    else:
+        for existing_file in RECORDINGS_DIR.glob(f"{safe_stem}.*"):
+            if existing_file.is_file():
+                return {"message": "Recording already uploaded.", "filename": existing_file.name, "recording_status": "Uploaded", "duplicate": True}
 
-    dest = RECORDINGS_DIR / f"{safe_stem}{ext}"
+    work_dir = Path(tempfile.gettempdir()) if is_r2_enabled() else RECORDINGS_DIR
+    dest = work_dir / f"{safe_stem}{ext}"
     dest.write_bytes(content)
     playable = _convert_to_mp3_if_needed(dest)
     if playable != dest and playable.is_file():
@@ -466,8 +474,18 @@ async def upload_recording_auto(
         except Exception:
             pass
         safe_name = playable.name
+        final_path = playable
     else:
         safe_name = dest.name
+        final_path = dest
+
+    if is_r2_enabled():
+        mime = MIME_FALLBACKS.get(final_path.suffix.lower(), "audio/mpeg")
+        upload_bytes_to_r2(safe_name, final_path.read_bytes(), content_type=mime)
+        try:
+            final_path.unlink(missing_ok=True)
+        except Exception:
+            pass
 
     rec_dt = (
         datetime.fromtimestamp(timestamp_ms / 1000.0, tz=timezone.utc)
@@ -598,10 +616,12 @@ async def upload_recording(
         raise HTTPException(status_code=400, detail="Empty recording file.")
 
     try:
-        RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
         ext = Path(file.filename or "audio.m4a").suffix.lower() or ".m4a"
         safe_name = f"call_{call_request_id}_{uuid.uuid4().hex[:8]}{ext}"
-        dest = RECORDINGS_DIR / safe_name
+        work_dir = Path(tempfile.gettempdir()) if is_r2_enabled() else RECORDINGS_DIR
+        if not is_r2_enabled():
+            RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
+        dest = work_dir / safe_name
         dest.write_bytes(content)
 
         # Convert non-browser-friendly formats (.amr/.3gp/.aac/etc.) to .mp3 automatically
@@ -612,6 +632,17 @@ async def upload_recording(
             except Exception:
                 pass
             safe_name = playable.name
+            final_path = playable
+        else:
+            final_path = dest
+
+        if is_r2_enabled():
+            mime = MIME_FALLBACKS.get(final_path.suffix.lower(), "audio/mpeg")
+            upload_bytes_to_r2(safe_name, final_path.read_bytes(), content_type=mime)
+            try:
+                final_path.unlink(missing_ok=True)
+            except Exception:
+                pass
 
         log = db.query(CallLog).filter(CallLog.call_request_id == call_req.id).first()
         if not log:
@@ -663,21 +694,30 @@ def get_recording(
         raise HTTPException(status_code=403, detail="Not authorized.")
 
     target = (RECORDINGS_DIR / call_req.call_log.recording_filename).resolve()
-    if not target.is_file():
+    if target.is_file():
+        if not download:
+            converted = _convert_to_mp3_if_needed(target)
+            if converted != target and converted.is_file():
+                call_req.call_log.recording_filename = converted.name
+                db.commit()
+                target = converted
+        media_type = MIME_FALLBACKS.get(target.suffix.lower(), "audio/mpeg")
+        return FileResponse(
+            target,
+            filename=target.name,
+            media_type=media_type,
+            content_disposition_type="attachment" if download else "inline",
+        )
+
+    # Fallback: fetch from Cloudflare R2
+    r2_bytes = get_r2_object_bytes(call_req.call_log.recording_filename)
+    if r2_bytes is None:
         raise HTTPException(status_code=404, detail="Recording file missing.")
-
-    # Convert already-uploaded .amr/.3gp/.aac files on-the-fly so Chrome/Edge can play them
-    if not download:
-        converted = _convert_to_mp3_if_needed(target)
-        if converted != target and converted.is_file():
-            call_req.call_log.recording_filename = converted.name
-            db.commit()
-            target = converted
-
-    media_type = MIME_FALLBACKS.get(target.suffix.lower(), "audio/mpeg")
-    return FileResponse(
-        target,
-        filename=target.name,
+    ext = Path(call_req.call_log.recording_filename).suffix.lower()
+    media_type = MIME_FALLBACKS.get(ext, "audio/mpeg")
+    disp = "attachment" if download else "inline"
+    return Response(
+        content=r2_bytes,
         media_type=media_type,
-        content_disposition_type="attachment" if download else "inline",
+        headers={"Content-Disposition": f'{disp}; filename="{call_req.call_log.recording_filename}"'},
     )

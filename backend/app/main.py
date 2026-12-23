@@ -94,6 +94,47 @@ def _backfill_synced_call_durations(db):
         db.rollback()
 
 
+def _fix_merged_recording_numbers(db):
+    """Repair existing 14-16 digit merged numbers created from 'Auto-uploaded recording: <num>-<ts>.awb'."""
+    import re
+    from app.models.models import CallLog, Lead
+    try:
+        rows = (
+            db.query(CallLog, CallRequest)
+            .join(CallRequest, CallLog.call_request_id == CallRequest.id)
+            .filter(CallLog.remarks.ilike("Auto-uploaded recording:%"))
+            .all()
+        )
+        fixed = 0
+        for cl, cr in rows:
+            raw_num = (cr.phone_number or "").strip()
+            if len(raw_num) <= 12:
+                continue
+            fname = (cl.remarks or "").split("Auto-uploaded recording:", 1)[-1].strip()
+            stem = re.sub(r"[-_]\d{6,14}([-_]\d{4,6})?\.[^.]+$", "", fname).strip()
+            m = re.search(r"(\+?91[\s-]?)?([6-9]\d{9})\b", stem) or re.search(r"(\+?\d{10,12})", stem)
+            if m:
+                clean_phone = re.sub(r"[^0-9+]", "", m.group(0))
+                cr.phone_number = clean_phone[:20]
+                if cr.lead_id:
+                    lead = db.query(Lead).filter(Lead.id == cr.lead_id).first()
+                    if lead:
+                        lead.mobile_number = clean_phone[:20]
+                        if (lead.customer_name or "").startswith("Unknown ("):
+                            lead.customer_name = f"Unknown ({clean_phone})"
+                fixed += 1
+            elif stem and cr.lead_id:
+                lead = db.query(Lead).filter(Lead.id == cr.lead_id).first()
+                if lead and (lead.customer_name or "").startswith("Unknown ("):
+                    lead.customer_name = stem[:120]
+                    cr.customer_name = stem[:120]
+                    fixed += 1
+        if fixed:
+            db.commit()
+    except Exception:
+        db.rollback()
+
+
 @app.on_event("startup")
 def on_startup():
     Base.metadata.create_all(bind=engine)
@@ -107,6 +148,7 @@ def on_startup():
         # Automatically merge any duplicate Phone Sync contacts & backfill synced durations
         leads.dedupe_phone_sync_for_db(db)
         _backfill_synced_call_durations(db)
+        _fix_merged_recording_numbers(db)
     finally:
         db.close()
 

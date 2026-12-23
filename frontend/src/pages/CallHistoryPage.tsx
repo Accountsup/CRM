@@ -318,7 +318,10 @@ export const CallHistoryPage: React.FC<Props> = ({ onCallLead, onOpenContact }) 
                     </td>
                     <td className="px-4 py-2.5 text-slate-600 max-w-[180px] truncate">{c.remarks || '-'}</td>
                     <td className="px-4 py-2.5 space-y-1 whitespace-nowrap">
-                      <span className={`inline-block px-2 py-0.5 rounded-full border text-[10px] font-semibold whitespace-nowrap ${recBadge(c.recording_status)}`}>
+                      <span
+                        title={c.recording_error || undefined}
+                        className={`inline-block px-2 py-0.5 rounded-full border text-[10px] font-semibold whitespace-nowrap ${recBadge(c.recording_status)}`}
+                      >
                         {c.recording_status || 'Not Available'}
                       </span>
                       {c.has_recording && (

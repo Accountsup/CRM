@@ -162,10 +162,10 @@ def health_check():
 def get_app_version():
     """Latest Android APK version info used by the in-app self-updater."""
     return {
-        "version_code": 6,
-        "version_name": "1.4.0",
+        "version_code": 7,
+        "version_name": "1.4.1",
         "apk_url": "https://accountsup.com/CRM/mo-crm.apk",
-        "release_notes": "Local 5-minute callback alarms on Android, Team Chat, waveform audio player & global search.",
+        "release_notes": "Instant mobile dialer call-log sync (works even after app was inactive) and auto-refreshing Call History.",
     }
 
 

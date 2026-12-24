@@ -34,6 +34,7 @@ class CallService : Service() {
     companion object {
         const val CHANNEL_ID = "aman_crm_call_service"
         const val ACTION_STATUS = "com.amancrm.app.STATUS_UPDATE"
+        const val ACTION_SYNC_DONE = "com.amancrm.app.SYNC_DONE"
         const val EXTRA_STATUS = "status"
         var currentStatus: String = "Disconnected"
     }
@@ -252,6 +253,8 @@ class CallService : Service() {
             if (shouldForce || notAlive) {
                 wsManager.connect()
             }
+            // Catch up immediately on any direct/missed/incoming calls made while app was inactive
+            handler.postDelayed({ reportExactDurationAndSyncLogs(-1) }, 1_200)
             // Sweep all old & new call recordings sitting in phone storage/MediaStore
             handler.postDelayed({ sweepAllCallRecordings() }, 3_500)
         }
@@ -654,19 +657,23 @@ class CallService : Service() {
                     httpClient.newCall(req).execute().close()
                 }
 
-                // 2. Sync recent phone call logs (including unknown/non-lead numbers dialed outside CRM)
-                val jwt = prefs.jwtToken
-                if (callsArr.length() > 0 && !jwt.isNullOrEmpty()) {
+                // 2. Sync recent phone call logs (use permanent device_token first so JWT expiry never blocks sync)
+                val syncToken = devToken?.takeIf { it.isNotEmpty() } ?: prefs.jwtToken
+                if (callsArr.length() > 0 && !syncToken.isNullOrEmpty()) {
                     val syncBody = JSONObject().apply {
                         put("contacts", org.json.JSONArray())
                         put("call_logs", callsArr)
                     }
                     val syncReq = Request.Builder()
                         .url("${prefs.serverUrl}/api/leads/sync-phone")
-                        .addHeader("Authorization", "Bearer $jwt")
+                        .addHeader("Authorization", "Bearer $syncToken")
                         .post(syncBody.toString().toRequestBody("application/json".toMediaType()))
                         .build()
-                    httpClient.newCall(syncReq).execute().close()
+                    httpClient.newCall(syncReq).execute().use { resp ->
+                        if (resp.isSuccessful) {
+                            sendBroadcast(Intent(ACTION_SYNC_DONE))
+                        }
+                    }
                 }
             } catch (_: Exception) {
             }

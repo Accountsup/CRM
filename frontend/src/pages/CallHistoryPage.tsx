@@ -45,7 +45,12 @@ export const CallHistoryPage: React.FC<Props> = ({ onCallLead, onOpenContact }) 
   useEffect(() => {
     load();
     const timer = setInterval(load, 30000);
-    return () => clearInterval(timer);
+    const onUpdated = () => load();
+    window.addEventListener('mo-crm:leads-updated', onUpdated);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('mo-crm:leads-updated', onUpdated);
+    };
   }, []);
 
   const uniqueDispositions = useMemo(() => {

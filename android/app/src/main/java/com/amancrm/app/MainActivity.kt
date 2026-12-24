@@ -55,8 +55,26 @@ class MainActivity : AppCompatActivity() {
 
     private val statusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            val status = intent?.getStringExtra(CallService.EXTRA_STATUS) ?: return
-            tvStatus.text = "Status: $status"
+            when (intent?.action) {
+                CallService.ACTION_STATUS -> {
+                    val status = intent.getStringExtra(CallService.EXTRA_STATUS) ?: return
+                    tvStatus.text = "Status: $status"
+                }
+                CallService.ACTION_SYNC_DONE -> {
+                    notifyWebCrmSynced()
+                }
+            }
+        }
+    }
+
+    private fun notifyWebCrmSynced() {
+        runOnUiThread {
+            if (::webViewCrm.isInitialized && webViewCrm.visibility == View.VISIBLE) {
+                webViewCrm.evaluateJavascript(
+                    "window.dispatchEvent(new CustomEvent('mo-crm:leads-updated'));",
+                    null
+                )
+            }
         }
     }
 
@@ -140,16 +158,19 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        val filter = IntentFilter(CallService.ACTION_STATUS)
+        val filter = IntentFilter().apply {
+            addAction(CallService.ACTION_STATUS)
+            addAction(CallService.ACTION_SYNC_DONE)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(statusReceiver, filter, RECEIVER_NOT_EXPORTED)
         } else {
             registerReceiver(statusReceiver, filter)
         }
         tvStatus.text = "Status: ${CallService.currentStatus}"
-        val jwt = prefs.jwtToken
-        if (!jwt.isNullOrEmpty()) {
-            syncPhoneContactsAndCalls(prefs.serverUrl, jwt)
+        val syncToken = prefs.deviceToken?.takeIf { it.isNotEmpty() } ?: prefs.jwtToken
+        if (!syncToken.isNullOrEmpty()) {
+            syncPhoneContactsAndCalls(prefs.serverUrl, syncToken)
         }
         checkForAppUpdate()
     }
@@ -202,9 +223,9 @@ class MainActivity : AppCompatActivity() {
             tvStaffInfo.text = "${prefs.staffName ?: "Advisor"} (@${prefs.username ?: ""})"
             tvStatus.text = "Status: ${CallService.currentStatus}"
             startCallService(reconnect = CallService.currentStatus == "Disconnected")
-            val jwt = prefs.jwtToken
-            if (!jwt.isNullOrEmpty()) {
-                syncPhoneContactsAndCalls(prefs.serverUrl, jwt)
+            val syncToken = prefs.deviceToken?.takeIf { it.isNotEmpty() } ?: prefs.jwtToken
+            if (!syncToken.isNullOrEmpty()) {
+                syncPhoneContactsAndCalls(prefs.serverUrl, syncToken)
             }
             openWebCrm()
         } else {
@@ -394,16 +415,41 @@ class MainActivity : AppCompatActivity() {
 
                 if (contactsArr.length() == 0 && callsArr.length() == 0) return@Thread
 
-                val syncBody = JSONObject().apply {
-                    put("contacts", contactsArr)
-                    put("call_logs", callsArr)
+                // 1. Send recent call logs FIRST in a fast request so Call History updates immediately
+                if (callsArr.length() > 0) {
+                    val callSyncBody = JSONObject().apply {
+                        put("contacts", JSONArray())
+                        put("call_logs", callsArr)
+                    }
+                    val callReq = Request.Builder()
+                        .url("$server/api/leads/sync-phone")
+                        .addHeader("Authorization", "Bearer $jwt")
+                        .post(callSyncBody.toString().toRequestBody("application/json".toMediaType()))
+                        .build()
+                    httpClient.newCall(callReq).execute().use { resp ->
+                        if (resp.isSuccessful) {
+                            notifyWebCrmSynced()
+                        }
+                    }
                 }
-                val req = Request.Builder()
-                    .url("$server/api/leads/sync-phone")
-                    .addHeader("Authorization", "Bearer $jwt")
-                    .post(syncBody.toString().toRequestBody("application/json".toMediaType()))
-                    .build()
-                httpClient.newCall(req).execute().close()
+
+                // 2. Sync phone contacts right after in the background (never blocks call history)
+                if (contactsArr.length() > 0) {
+                    val contactSyncBody = JSONObject().apply {
+                        put("contacts", contactsArr)
+                        put("call_logs", JSONArray())
+                    }
+                    val contactReq = Request.Builder()
+                        .url("$server/api/leads/sync-phone")
+                        .addHeader("Authorization", "Bearer $jwt")
+                        .post(contactSyncBody.toString().toRequestBody("application/json".toMediaType()))
+                        .build()
+                    httpClient.newCall(contactReq).execute().use { resp ->
+                        if (resp.isSuccessful) {
+                            notifyWebCrmSynced()
+                        }
+                    }
+                }
             } catch (_: Exception) {
             }
         }.start()

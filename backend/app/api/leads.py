@@ -12,6 +12,7 @@ from app.database.session import get_db
 from app.models.models import Lead, LeadAssignment, LeadRemark, FollowUp, CallRequest, CallLog, User
 from app.schemas.schemas import LeadCreate, LeadUpdate, LeadOut, LeadAssignRequest, LeadRemarkCreate, PhoneSyncRequest
 from app.security.auth import get_current_user, require_admin, log_audit, get_client_ip
+from app.api.calls import _resolve_user_or_device
 
 router = APIRouter(prefix="/api/leads", tags=["Leads"])
 
@@ -429,7 +430,7 @@ def _split_phones(raw: str) -> tuple[str, Optional[str]]:
 def sync_phone_contacts_and_calls(
     payload: PhoneSyncRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(_resolve_user_or_device),
 ):
     """Sync saved Android phone contacts and recent call logs STRICTLY for this advisor.
     Never shares/leaks contacts across advisors. When the phone's contact list changes or the

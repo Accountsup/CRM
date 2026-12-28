@@ -128,6 +128,7 @@ class FollowUp(Base):
     updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 
     lead = relationship("Lead", back_populates="followups")
+    assigned_to = relationship("User", foreign_keys=[assigned_to_id])
 
 
 class AndroidDevice(Base):
@@ -181,6 +182,7 @@ class CallRequest(Base):
     recording_error = Column(String(255), nullable=True)
 
     lead = relationship("Lead", back_populates="call_requests")
+    staff = relationship("User", foreign_keys=[staff_id])
     call_log = relationship("CallLog", back_populates="call_request", uselist=False, cascade="all, delete-orphan")
 
 

@@ -1,7 +1,7 @@
 from datetime import date, datetime, timezone
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from app.database.session import get_db
 from app.models.models import FollowUp, Lead, User
 from app.schemas.schemas import FollowUpCreate, FollowUpUpdate
@@ -16,7 +16,14 @@ def list_followups(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    query = db.query(FollowUp).join(Lead, FollowUp.lead_id == Lead.id)
+    query = (
+        db.query(FollowUp)
+        .options(
+            joinedload(FollowUp.assigned_to),
+            joinedload(FollowUp.lead).joinedload(Lead.assigned_to),
+        )
+        .join(Lead, FollowUp.lead_id == Lead.id)
+    )
     if current_user.role.name != "ADMIN":
         query = query.filter(FollowUp.assigned_to_id == current_user.id)
 
@@ -38,7 +45,7 @@ def list_followups(
             "customer_name": f.lead.customer_name if f.lead else "",
             "mobile_number": f.lead.mobile_number if f.lead else "",
             "assigned_to_id": f.assigned_to_id,
-            "assigned_to_name": f.assigned_to.full_name if getattr(f, "assigned_to", None) else "",
+            "assigned_to_name": f.assigned_to.full_name if f.assigned_to else (f.lead.assigned_to.full_name if f.lead and f.lead.assigned_to else ""),
             "followup_date": f.followup_date,
             "followup_time": f.followup_time,
             "followup_type": f.followup_type,

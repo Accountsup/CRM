@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Q
 from fastapi.responses import FileResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from app.config import BASE_DIR
 from app.database.session import get_db
 from app.models.models import CallRequest, CallLog, Lead, User, AndroidDevice
@@ -337,7 +337,11 @@ def get_pending_disposition(db: Session = Depends(get_db), current_user: User = 
 
 @router.get("/history")
 def call_history(limit: int = 100, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    query = db.query(CallRequest)
+    query = db.query(CallRequest).options(
+        joinedload(CallRequest.staff),
+        joinedload(CallRequest.lead).joinedload(Lead.assigned_to),
+        joinedload(CallRequest.call_log),
+    )
     if current_user.role.name != "ADMIN":
         query = query.filter(CallRequest.staff_id == current_user.id)
 
@@ -350,7 +354,7 @@ def call_history(limit: int = 100, db: Session = Depends(get_db), current_user: 
             "customer_name": c.lead.customer_name if c.lead else c.customer_name,
             "phone_number": c.phone_number,
             "staff_id": c.staff_id,
-            "staff_name": c.staff.full_name if getattr(c, "staff", None) else "",
+            "staff_name": c.staff.full_name if c.staff else (c.lead.assigned_to.full_name if c.lead and c.lead.assigned_to else ""),
             "status": c.status,
             "requested_at": c.requested_at,
             "delivered_at": c.delivered_at,

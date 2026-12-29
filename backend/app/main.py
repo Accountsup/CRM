@@ -213,10 +213,10 @@ def health_check():
 def get_app_version():
     """Latest Android APK version info used by the in-app self-updater."""
     return {
-        "version_code": 7,
-        "version_name": "1.4.1",
+        "version_code": 8,
+        "version_name": "1.4.2",
         "apk_url": "https://accountsup.com/CRM/mo-crm.apk",
-        "release_notes": "Instant mobile dialer call-log sync (works even after app was inactive) and auto-refreshing Call History.",
+        "release_notes": "Improved auto call recording upload across all phone brands (90s mobile upload timeout, smarter OEM folder & number detection, retry on failure), reconnect fix, and instant permission-granted sync.",
     }
 
 

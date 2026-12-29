@@ -5,6 +5,7 @@ import { formatDuration, formatPhone } from '../utils/format';
 interface Props {
   url: string | null;
   downloadUrl?: string | null;
+  onDownload?: () => void;
   title?: string;
   subtitle?: string;
   onClose: () => void;
@@ -16,6 +17,7 @@ const BAR_COUNT = 72;
 export const RecordingPlayerModal: React.FC<Props> = ({
   url,
   downloadUrl,
+  onDownload,
   title,
   subtitle,
   onClose,
@@ -27,6 +29,15 @@ export const RecordingPlayerModal: React.FC<Props> = ({
   const [speed, setSpeed] = useState(1);
   const [peaks, setPeaks] = useState<number[]>(() => Array(BAR_COUNT).fill(0.18));
   const [loadingWave, setLoadingWave] = useState(false);
+
+  useEffect(() => {
+    if (!url) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [url, onClose]);
 
   // Decode audio into real normalized waveform peaks
   useEffect(() => {
@@ -230,15 +241,25 @@ export const RecordingPlayerModal: React.FC<Props> = ({
                 </button>
               ))}
             </div>
-            {downloadUrl && (
+            {onDownload ? (
+              <button
+                type="button"
+                onClick={onDownload}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Download
+              </button>
+            ) : downloadUrl ? (
               <a
                 href={downloadUrl}
+                download
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold"
               >
                 <Download className="w-3.5 h-3.5" />
                 Download
               </a>
-            )}
+            ) : null}
           </div>
         </div>
       </div>

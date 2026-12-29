@@ -1,28 +1,40 @@
-import React, { useEffect, useState, useMemo } from 'react';
-import { Phone, UserPlus, X, Download, Search, ChevronLeft, ChevronRight, ArrowUpRight, ArrowDownLeft, PhoneMissed, Play } from 'lucide-react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { Phone, UserPlus, X, Download, Search, ChevronLeft, ChevronRight, ArrowUpRight, ArrowDownLeft, PhoneMissed, Play, History } from 'lucide-react';
 import { WhatsAppIcon } from '../components/WhatsAppIcon';
 import { RecordingPlayerModal } from '../components/RecordingPlayerModal';
-import { api, getApiBaseUrl } from '../services/api';
+import { api } from '../services/api';
 import { CallHistoryItem, DiallerTarget } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { WhatsAppModal, WhatsAppTarget } from '../components/WhatsAppModal';
 import { formatPhone, formatDateTime, formatDuration, getDispositionBadgeClass } from '../utils/format';
+import { fetchAuthBlobUrl, downloadAuthFile } from '../utils/authMedia';
 
 interface Props {
   onCallLead?: (target: DiallerTarget) => void;
   onOpenContact?: (leadId: number) => void;
 }
 
+const KNOWN_DISPOSITIONS = [
+  'Connected', 'Not Picked', 'Interested', 'Not Interested',
+  'Follow-up Required', 'Busy / Switched Off', 'Not Reachable',
+  'Call Cut', 'Regular Client', 'No Answer', 'Missed Call',
+];
+
 export const CallHistoryPage: React.FC<Props> = ({ onCallLead, onOpenContact }) => {
-  const { token, user } = useAuth();
+  const { user } = useAuth();
   const isAdmin = user?.role === 'ADMIN';
   const [calls, setCalls] = useState<CallHistoryItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [scope, setScope] = useState<'today' | 'all'>('today');
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [dispositionFilter, setDispositionFilter] = useState('All');
   const [recordingFilter, setRecordingFilter] = useState('All');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
+  const reqIdRef = useRef(0);
 
   const [saveTarget, setSaveTarget] = useState<CallHistoryItem | null>(null);
   const [contactName, setContactName] = useState('');
@@ -31,58 +43,82 @@ export const CallHistoryPage: React.FC<Props> = ({ onCallLead, onOpenContact }) 
   const [saveNotice, setSaveNotice] = useState('');
   const [saving, setSaving] = useState(false);
   const [waModalTarget, setWaModalTarget] = useState<WhatsAppTarget | null>(null);
-  const [playerTarget, setPlayerTarget] = useState<{ url: string; downloadUrl: string; title: string; subtitle: string } | null>(null);
-
-  const load = async () => {
-    try {
-      const res = await api.get('/api/calls/history?limit=300');
-      setCalls(res.data || []);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [playerTarget, setPlayerTarget] = useState<{ callId: number; url: string; title: string; subtitle: string } | null>(null);
+  const [loadingAudioId, setLoadingAudioId] = useState<number | null>(null);
 
   useEffect(() => {
-    load();
-    const timer = setInterval(load, 30000);
-    const onUpdated = () => load();
-    window.addEventListener('mo-crm:leads-updated', onUpdated);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener('mo-crm:leads-updated', onUpdated);
-    };
-  }, []);
-
-  const uniqueDispositions = useMemo(() => {
-    const s = new Set<string>();
-    calls.forEach((c) => {
-      if (c.outcome) s.add(c.outcome);
-    });
-    return Array.from(s).sort();
-  }, [calls]);
-
-  const filteredCalls = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return calls.filter((c) => {
-      if (dispositionFilter !== 'All' && (c.outcome || 'None') !== dispositionFilter) return false;
-      if (recordingFilter !== 'All' && (c.recording_status || 'Not Available') !== recordingFilter) return false;
-      if (q) {
-        const hay = `${c.customer_name || ''} ${c.phone_number || ''} ${c.outcome || ''} ${c.remarks || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [calls, search, dispositionFilter, recordingFilter]);
+    const t = setTimeout(() => setDebouncedSearch(search.trim()), 250);
+    return () => clearTimeout(t);
+  }, [search]);
 
   useEffect(() => {
     setPage(1);
-  }, [search, dispositionFilter, recordingFilter, pageSize]);
+  }, [scope, debouncedSearch, dispositionFilter, recordingFilter, pageSize]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredCalls.length / pageSize));
-  const paginatedCalls = useMemo(() => {
-    const start = (page - 1) * pageSize;
-    return filteredCalls.slice(start, start + pageSize);
-  }, [filteredCalls, page, pageSize]);
+  const load = useCallback(async () => {
+    const reqId = ++reqIdRef.current;
+    setError('');
+    try {
+      const params: any = {
+        paginated: true,
+        scope,
+        page,
+        limit: pageSize,
+      };
+      if (debouncedSearch) params.search = debouncedSearch;
+      if (dispositionFilter !== 'All') params.disposition = dispositionFilter;
+      if (recordingFilter !== 'All') params.recording_status = recordingFilter;
+      const res = await api.get('/api/calls/history', { params });
+      if (reqId !== reqIdRef.current) return;
+      if (res.data && Array.isArray(res.data.items)) {
+        setCalls(res.data.items);
+        setTotal(Number(res.data.total ?? res.data.items.length));
+      } else {
+        const list = Array.isArray(res.data) ? res.data : [];
+        setCalls(list);
+        setTotal(list.length);
+      }
+    } catch (err: any) {
+      if (reqId !== reqIdRef.current) return;
+      setError(err.response?.data?.detail || 'Failed to load call history.');
+    } finally {
+      if (reqId === reqIdRef.current) setLoading(false);
+    }
+  }, [scope, page, pageSize, debouncedSearch, dispositionFilter, recordingFilter]);
+
+  useEffect(() => {
+    setLoading(true);
+    load();
+  }, [load]);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') load();
+    }, 30000);
+    const onUpdated = () => load();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') load();
+    };
+    window.addEventListener('mo-crm:leads-updated', onUpdated);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('mo-crm:leads-updated', onUpdated);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [load]);
+
+  useEffect(() => {
+    if (!saveTarget) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSaveTarget(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [saveTarget]);
+
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const colSpanCount = isAdmin ? 9 : 8;
 
   const openSaveModal = (c: CallHistoryItem) => {
     setSaveTarget(c);
@@ -90,6 +126,31 @@ export const CallHistoryPage: React.FC<Props> = ({ onCallLead, onOpenContact }) 
     setContactEmail('');
     setContactCompany('');
     setSaveNotice('');
+  };
+
+  const handlePlayRecording = async (c: CallHistoryItem) => {
+    setLoadingAudioId(c.id);
+    try {
+      const blobUrl = await fetchAuthBlobUrl(`/api/calls/${c.id}/recording`);
+      setPlayerTarget({
+        callId: c.id,
+        url: blobUrl,
+        title: !c.customer_name || c.customer_name.startsWith('Unknown (') ? 'Unknown Number' : c.customer_name,
+        subtitle: c.phone_number,
+      });
+    } catch {
+      setError('Could not load recording audio.');
+    } finally {
+      setLoadingAudioId(null);
+    }
+  };
+
+  const handleDownloadRecording = async (callId: number, phone: string) => {
+    try {
+      await downloadAuthFile(`/api/calls/${callId}/recording?download=1`, `call_${phone.replace(/\D/g, '')}_${callId}.mp3`);
+    } catch {
+      setError('Could not download recording.');
+    }
   };
 
   const handleSaveContact = async (e: React.FormEvent) => {
@@ -126,6 +187,7 @@ export const CallHistoryPage: React.FC<Props> = ({ onCallLead, onOpenContact }) 
           'Saved to MO CRM Contact List. Browsers cannot silently write to device contacts—use Download vCard if you want to import it to your phone.'
         );
       }
+      window.dispatchEvent(new CustomEvent('mo-crm:leads-updated'));
       load();
     } finally {
       setSaving(false);
@@ -169,6 +231,19 @@ export const CallHistoryPage: React.FC<Props> = ({ onCallLead, onOpenContact }) 
 
   return (
     <div className="space-y-4">
+      {error && (
+        <div className="px-4 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700 flex items-center justify-between gap-2">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={load}
+            className="px-2.5 py-1 rounded-lg bg-white border border-rose-300 text-rose-700 hover:bg-rose-100 text-[11px] font-bold"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* Filter Toolbar */}
       <div className="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[220px]">
@@ -177,6 +252,7 @@ export const CallHistoryPage: React.FC<Props> = ({ onCallLead, onOpenContact }) 
             <input
               id="calls-search"
               name="calls_search"
+              aria-label="Search call history"
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -197,18 +273,20 @@ export const CallHistoryPage: React.FC<Props> = ({ onCallLead, onOpenContact }) 
           <select
             id="calls-disposition-filter"
             name="disposition_filter"
+            aria-label="Filter by disposition"
             value={dispositionFilter}
             onChange={(e) => setDispositionFilter(e.target.value)}
             className="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white text-slate-700"
           >
             <option value="All">All Dispositions</option>
-            {uniqueDispositions.map((d) => (
+            {KNOWN_DISPOSITIONS.map((d) => (
               <option key={d} value={d}>{d}</option>
             ))}
           </select>
           <select
             id="calls-recording-filter"
             name="recording_filter"
+            aria-label="Filter by recording status"
             value={recordingFilter}
             onChange={(e) => setRecordingFilter(e.target.value)}
             className="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white text-slate-700"
@@ -220,17 +298,31 @@ export const CallHistoryPage: React.FC<Props> = ({ onCallLead, onOpenContact }) 
             <option value="Not Available">Not Available</option>
           </select>
           <span className="text-[11px] text-slate-500 font-medium whitespace-nowrap">
-            Showing {filteredCalls.length} of {calls.length}
+            {scope === 'today' ? `Today: ${total} call${total === 1 ? '' : 's'}` : `All History: ${total} call${total === 1 ? '' : 's'}`}
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={load}
-          className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700"
-        >
-          Refresh
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setScope((s) => (s === 'today' ? 'all' : 'today'))}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
+              scope === 'all'
+                ? 'bg-indigo-950 text-white border-indigo-950 shadow-sm'
+                : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border-indigo-200'
+            }`}
+          >
+            <History className="w-3.5 h-3.5" />
+            {scope === 'all' ? "Back to Today's Calls" : 'History (All Calls)'}
+          </button>
+          <button
+            type="button"
+            onClick={load}
+            className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700"
+          >
+            Refresh
+          </button>
+        </div>
       </div>
 
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
@@ -252,12 +344,12 @@ export const CallHistoryPage: React.FC<Props> = ({ onCallLead, onOpenContact }) 
             <tbody className="divide-y divide-slate-100">
               {loading && (
                 <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center text-slate-400">
-                    Loading dialed numbers...
+                  <td colSpan={colSpanCount} className="px-4 py-8 text-center text-slate-400">
+                    Loading {scope === 'today' ? "today's" : 'all'} call history...
                   </td>
                 </tr>
               )}
-              {!loading && paginatedCalls.map((c) => {
+              {!loading && calls.map((c) => {
                 const isUnknown = !c.customer_name || c.customer_name.startsWith('Unknown (');
                 return (
                   <tr key={c.id} className="hover:bg-slate-50">
@@ -333,28 +425,23 @@ export const CallHistoryPage: React.FC<Props> = ({ onCallLead, onOpenContact }) 
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => {
-                              const base = `${getApiBaseUrl()}/api/calls/${c.id}/recording?token=${encodeURIComponent(token || '')}`;
-                              setPlayerTarget({
-                                url: base,
-                                downloadUrl: `${base}&download=1`,
-                                title: !c.customer_name || c.customer_name.startsWith('Unknown (') ? 'Unknown Number' : c.customer_name,
-                                subtitle: c.phone_number,
-                              });
-                            }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-950 hover:bg-indigo-900 text-white text-[11px] font-semibold shadow-sm"
+                            disabled={loadingAudioId === c.id}
+                            onClick={() => handlePlayRecording(c)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-950 hover:bg-indigo-900 text-white text-[11px] font-semibold shadow-sm disabled:opacity-60"
                             title="Play recording with sound waveform"
                           >
                             <Play className="w-3 h-3" />
-                            Play
+                            {loadingAudioId === c.id ? '...' : 'Play'}
                           </button>
-                          <a
-                            href={`${getApiBaseUrl()}/api/calls/${c.id}/recording?token=${encodeURIComponent(token || '')}&download=1`}
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadRecording(c.id, c.phone_number)}
                             className="p-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600"
                             title="Download recording"
+                            aria-label="Download recording"
                           >
                             <Download className="w-3.5 h-3.5" />
-                          </a>
+                          </button>
                         </div>
                       )}
                     </td>
@@ -389,6 +476,7 @@ export const CallHistoryPage: React.FC<Props> = ({ onCallLead, onOpenContact }) 
                         }
                         className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-[#25D366] hover:bg-[#1ebe57] text-white shadow-sm transition"
                         title="Send WhatsApp (Phone first, browser fallback)"
+                        aria-label={`Send WhatsApp to ${c.customer_name || c.phone_number}`}
                       >
                         <WhatsAppIcon className="w-4 h-4" />
                       </button>
@@ -406,10 +494,22 @@ export const CallHistoryPage: React.FC<Props> = ({ onCallLead, onOpenContact }) 
                   </tr>
                 );
               })}
-              {!loading && paginatedCalls.length === 0 && (
+              {!loading && calls.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center text-slate-400">
-                    No dialed numbers match your filter.
+                  <td colSpan={colSpanCount} className="px-4 py-10 text-center space-y-2">
+                    <div className="text-slate-500 font-medium">
+                      {scope === 'today' ? 'No calls dialed today match your filter.' : 'No call history matches your filter.'}
+                    </div>
+                    {scope === 'today' && (
+                      <button
+                        type="button"
+                        onClick={() => setScope('all')}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-semibold"
+                      >
+                        <History className="w-3.5 h-3.5" />
+                        View All Call History
+                      </button>
+                    )}
                   </td>
                 </tr>
               )}
@@ -418,10 +518,10 @@ export const CallHistoryPage: React.FC<Props> = ({ onCallLead, onOpenContact }) 
         </div>
 
         {/* Pagination Bar */}
-        {filteredCalls.length > 0 && (
+        {total > 0 && (
           <div className="px-4 py-2.5 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
             <div className="flex items-center gap-2">
-              <span>Rows per page:</span>
+              <label htmlFor="calls-page-size">Rows per page:</label>
               <select
                 id="calls-page-size"
                 name="calls_page_size"
@@ -461,11 +561,11 @@ export const CallHistoryPage: React.FC<Props> = ({ onCallLead, onOpenContact }) 
 
       {/* Save Unknown Number Modal */}
       {saveTarget && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setSaveTarget(null)}>
+          <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden" onClick={(e) => e.stopPropagation()}>
             <div className="bg-indigo-950 text-white px-5 py-3.5 flex items-center justify-between">
               <div className="text-sm font-bold">Save Contact</div>
-              <button type="button" onClick={() => setSaveTarget(null)} className="p-1 rounded hover:bg-white/10">
+              <button type="button" onClick={() => setSaveTarget(null)} aria-label="Close modal" className="p-1 rounded hover:bg-white/10">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -562,7 +662,7 @@ export const CallHistoryPage: React.FC<Props> = ({ onCallLead, onOpenContact }) 
       <WhatsAppModal target={waModalTarget} onClose={() => setWaModalTarget(null)} />
       <RecordingPlayerModal
         url={playerTarget?.url || null}
-        downloadUrl={playerTarget?.downloadUrl || null}
+        onDownload={playerTarget ? () => handleDownloadRecording(playerTarget.callId, playerTarget.subtitle) : undefined}
         title={playerTarget?.title}
         subtitle={playerTarget?.subtitle}
         onClose={() => setPlayerTarget(null)}

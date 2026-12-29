@@ -41,7 +41,11 @@ class CallService : Service() {
 
     private lateinit var prefs: SecurePrefs
     private lateinit var wsManager: WebSocketManager
-    private val httpClient = OkHttpClient()
+    private val httpClient = OkHttpClient.Builder()
+        .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+        .writeTimeout(90, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(90, java.util.concurrent.TimeUnit.SECONDS)
+        .build()
     private val handler = Handler(Looper.getMainLooper())
     private var lastCallRequestId: Int = -1
     private var activeRequestUid: String = ""
@@ -70,12 +74,51 @@ class CallService : Service() {
         recPrefs.edit().putStringSet("keys", current).apply()
     }
 
+    private val AUDIO_EXTS = setOf("m4a", "mp3", "amr", "awb", "3gp", "3gpp", "wav", "ogg", "opus", "aac", "mp4")
+
+    private fun isAudioRecordingFile(file: File): Boolean {
+        if (!file.isFile || file.length() <= 512L) return false
+        val ext = file.extension.lowercase()
+        return ext in AUDIO_EXTS
+    }
+
+    private fun sanitizeFileName(raw: String): String {
+        return raw.replace(Regex("[^A-Za-z0-9._-]"), "_").take(120).ifEmpty { "call_rec.m4a" }
+    }
+
+    private fun isLikelyCallRecording(name: String, relPath: String): Boolean {
+        val lp = relPath.lowercase()
+        // Exclude messaging voice notes & ringtones
+        if (lp.contains("whatsapp") || lp.contains("telegram") || lp.contains("ringtone") || lp.contains("notification") || lp.contains("alarm")) {
+            return false
+        }
+        val ln = name.lowercase()
+        if (ln.endsWith(".tmp") || ln.endsWith(".part")) return false
+        val ext = ln.substringAfterLast('.', "")
+        if (ext.isNotEmpty() && ext !in AUDIO_EXTS) return false
+        if (lp.contains("call") || lp.contains("phonerecord") || lp.contains("sound_rec") || lp.contains("voicerecord") || lp.contains("miui/sound_recorder") || lp.contains("coloros")) {
+            return true
+        }
+        if (ln.contains("call") || ln.contains("rec") || ln.startsWith("call_") || ln.startsWith("record")) {
+            return true
+        }
+        // Also match OEM filenames that contain a phone number + timestamp even without the word "call"
+        if (lp.contains("record") || lp.contains("sound") || lp.contains("audio")) {
+            val digits = name.replace(Regex("[^0-9]"), "")
+            if (digits.length >= 10) return true
+        }
+        return false
+    }
+
     private fun extractPhoneAndNameFromFile(fileName: String): Pair<String, String> {
-        // Strip extension and trailing OEM date/time stamp like -2612231254 or _20261223_125400
+        // Strip extension, common OEM prefixes, and trailing date/time stamp like -2612231254 or _20261223_125400
         val base = fileName.substringBeforeLast('.')
+            .replace(Regex("^(?i)(call[\\s_-]*recording|call|rec|record)[\\s_-]*"), "")
             .replace(Regex("[-_]\\d{6,14}([-_]\\d{4,6})?$"), "")
             .trim()
-        val phoneMatch = Regex("(\\+?91[\\s-]?)?([6-9]\\d{9})\\b").find(base)
+        // Handle spaced Indian numbers like "+91 98765 43210" or "98765-43210"
+        val phoneMatch = Regex("(\\+?91[\\s-]?)?[6-9]\\d{4}[\\s-]?\\d{5}\\b").find(base)
+            ?: Regex("(\\+?91[\\s-]?)?([6-9]\\d{9})\\b").find(base)
             ?: Regex("(\\+?\\d{10,12})").find(base)
         if (phoneMatch != null) {
             val digits = phoneMatch.value.replace(Regex("[^0-9+]"), "")
@@ -83,6 +126,38 @@ class CallService : Service() {
         }
         // Otherwise treat cleaned stem (e.g. "Akash Amnk1929") as saved contact name
         return Pair("", base)
+    }
+
+    private fun oemRecordingFolders(): List<File> {
+        val root = Environment.getExternalStorageDirectory()
+        return listOf(
+            File(root, "Recordings/Call"),
+            File(root, "Recordings/Record/Call"),
+            File(root, "Recordings/Call Recordings"),
+            File(root, "Recordings/PhoneRecord"),
+            File(root, "Recordings/Voice Recorder"),
+            File(root, "Recordings/Standard Recordings"),
+            File(root, "MIUI/sound_recorder/call_rec"),
+            File(root, "SoundRecorder/CallRec"),
+            File(root, "SoundRecorder/Call"),
+            File(root, "ColorOS/SoundRecorder/Call"),
+            File(root, "Voice Recorder/Call"),
+            File(root, "CallRecordings"),
+            File(root, "CallRecord"),
+            File(root, "PhoneRecord"),
+            File(root, "Sounds/CallRecordings"),
+            File(root, "Sounds/CallRecord"),
+            File(root, "Sounds/Call"),
+            File(root, "Record/Call"),
+            File(root, "Record/PhoneRecord"),
+            File(root, "Music/Recordings/Call Recordings"),
+            File(root, "Music/Recordings/Call"),
+            File(root, "Music/Record/Call"),
+            File(root, "Music/CallRecordings"),
+            File(root, "Audio/Call"),
+            File(root, "Download/Call"),
+            File(root, "DCIM/Call")
+        )
     }
 
     override fun onCreate() {
@@ -248,8 +323,8 @@ class CallService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         registerCallStateObserver()
         if (prefs.deviceToken != null) {
-            val shouldForce = intent?.action == "FORCE_RECONNECT"
-            val notAlive = currentStatus == "Disconnected"
+            val shouldForce = intent?.action == "FORCE_RECONNECT" || intent?.action == "RECONNECT"
+            val notAlive = currentStatus == "Disconnected" || currentStatus == "Reconnecting..."
             if (shouldForce || notAlive) {
                 wsManager.connect()
             }
@@ -316,31 +391,16 @@ class CallService : Service() {
         // 1. Primary: Query MediaStore (works on Android 10-16 with Scoped Storage & all OEM recorders)
         if (scanMediaStoreForRecording(targetCallId)) return true
 
-        // 2. Fallback: Direct folder scan for older Android versions
-        val root = Environment.getExternalStorageDirectory()
-        val folders = listOf(
-            File(root, "Recordings/Call"),
-            File(root, "Recordings/Record/Call"),
-            File(root, "Recordings/Call Recordings"),
-            File(root, "MIUI/sound_recorder/call_rec"),
-            File(root, "SoundRecorder/CallRec"),
-            File(root, "Voice Recorder/Call"),
-            File(root, "CallRecordings"),
-            File(root, "Sounds/CallRecordings"),
-            File(root, "Record/Call"),
-            File(root, "Music/Recordings/Call Recordings"),
-            File(root, "Audio/Call")
-        )
+        // 2. Fallback: Direct folder scan covering all major Android OEMs (Vivo, Oppo, Realme, Xiaomi, Samsung, OnePlus, Moto)
         val minTimestampMs = lastCallTimestamp - 10_000L
-        for (dir in folders) {
+        for (dir in oemRecordingFolders()) {
             if (!dir.exists() || !dir.isDirectory) continue
             val files = dir.listFiles()?.filter {
-                it.isFile && it.length() > 0 && it.lastModified() >= minTimestampMs && !uploadedFiles.contains(it.absolutePath)
+                isAudioRecordingFile(it) && it.lastModified() >= minTimestampMs && !uploadedFiles.contains(it.absolutePath)
             }?.sortedByDescending { it.lastModified() } ?: continue
 
             val newest = files.firstOrNull() ?: continue
-            uploadedFiles.add(newest.absolutePath)
-            uploadRecordingFile(targetCallId, newest, attempt = 1)
+            uploadRecordingFile(targetCallId, newest, attempt = 1, trackingKey = newest.absolutePath)
             return true
         }
         return false
@@ -388,23 +448,19 @@ class CallService : Service() {
                 while (cursor.moveToNext()) {
                     val id = if (idIdx >= 0) cursor.getLong(idIdx) else continue
                     val name = if (nameIdx >= 0) cursor.getString(nameIdx) ?: "call_recording.m4a" else "call_recording.m4a"
-                    val relPath = if (pathIdx >= 0) cursor.getString(pathIdx)?.lowercase() ?: "" else ""
-                    val lowerName = name.lowercase()
-                    val isLikelyCallRec = relPath.contains("call") || relPath.contains("record") ||
-                        lowerName.contains("call") || lowerName.contains("rec") || lowerName.startsWith("call_")
-                    if (!isLikelyCallRec) continue
+                    val relPath = if (pathIdx >= 0) cursor.getString(pathIdx) ?: "" else ""
+                    if (!isLikelyCallRecording(name, relPath)) continue
 
                     val uri = Uri.withAppendedPath(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString())
                     val uriKey = uri.toString()
                     if (uploadedUris.contains(uriKey)) continue
 
-                    val tempFile = File(cacheDir, "rec_${targetCallId}_$name")
+                    val tempFile = File(cacheDir, "rec_${targetCallId}_${sanitizeFileName(name)}")
                     contentResolver.openInputStream(uri)?.use { input ->
                         tempFile.outputStream().use { output -> input.copyTo(output) }
                     }
-                    if (tempFile.exists() && tempFile.length() > 0) {
-                        uploadedUris.add(uriKey)
-                        uploadRecordingFile(targetCallId, tempFile, attempt = 1)
+                    if (tempFile.exists() && tempFile.length() > 512L) {
+                        uploadRecordingFile(targetCallId, tempFile, attempt = 1, trackingKey = uriKey)
                         return@use true
                     }
                 }
@@ -415,7 +471,7 @@ class CallService : Service() {
         }
     }
 
-    private fun uploadRecordingFile(callReqId: Int, file: File, attempt: Int) {
+    private fun uploadRecordingFile(callReqId: Int, file: File, attempt: Int, trackingKey: String = "") {
         val token = prefs.deviceToken ?: return
         val body = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
@@ -429,7 +485,7 @@ class CallService : Service() {
         httpClient.newCall(req).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 if (attempt < 3) {
-                    handler.postDelayed({ uploadRecordingFile(callReqId, file, attempt + 1) }, 5_000)
+                    handler.postDelayed({ uploadRecordingFile(callReqId, file, attempt + 1, trackingKey) }, 5_000)
                 } else {
                     if (file.parentFile == cacheDir) file.delete()
                     reportRecordingStatus(callReqId, "Failed", e.message ?: "Upload failed")
@@ -440,15 +496,17 @@ class CallService : Service() {
                 val ok = response.isSuccessful
                 val code = response.code
                 response.close()
-                if (!ok) {
-                    if (attempt < 3 && code >= 500) {
-                        handler.postDelayed({ uploadRecordingFile(callReqId, file, attempt + 1) }, 5_000)
-                    } else {
-                        if (file.parentFile == cacheDir) file.delete()
-                        reportRecordingStatus(callReqId, "Failed", "Server rejected recording (HTTP $code)")
+                if (ok) {
+                    if (trackingKey.isNotEmpty()) {
+                        markRecUploaded(trackingKey)
+                        uploadedFiles.add(trackingKey)
                     }
-                } else if (file.parentFile == cacheDir) {
-                    file.delete()
+                    if (file.parentFile == cacheDir) file.delete()
+                } else if (attempt < 3 && code >= 500) {
+                    handler.postDelayed({ uploadRecordingFile(callReqId, file, attempt + 1, trackingKey) }, 5_000)
+                } else {
+                    if (file.parentFile == cacheDir) file.delete()
+                    reportRecordingStatus(callReqId, "Failed", "Server rejected recording (HTTP $code)")
                 }
             }
         })
@@ -502,23 +560,20 @@ class CallService : Service() {
                         while (cursor.moveToNext() && uploadedCount < maxPerSweep) {
                             val id = if (idIdx >= 0) cursor.getLong(idIdx) else continue
                             val name = if (nameIdx >= 0) cursor.getString(nameIdx) ?: "call_recording.m4a" else "call_recording.m4a"
-                            val relPath = if (pathIdx >= 0) cursor.getString(pathIdx)?.lowercase() ?: "" else ""
-                            val lowerName = name.lowercase()
-                            val isCallRec = relPath.contains("call") || relPath.contains("record") ||
-                                lowerName.contains("call") || lowerName.contains("rec")
-                            if (!isCallRec) continue
+                            val relPath = if (pathIdx >= 0) cursor.getString(pathIdx) ?: "" else ""
+                            if (!isLikelyCallRecording(name, relPath)) continue
 
                             val uri = Uri.withAppendedPath(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString())
                             val uriKey = "uri:$uri"
                             if (isRecUploaded(uriKey)) continue
 
                             val modSec = if (modIdx >= 0) cursor.getLong(modIdx) else (System.currentTimeMillis() / 1000L)
-                            val tempFile = File(cacheDir, "auto_${id}_$name")
+                            val tempFile = File(cacheDir, "auto_${id}_${sanitizeFileName(name)}")
                             try {
                                 contentResolver.openInputStream(uri)?.use { input ->
                                     tempFile.outputStream().use { output -> input.copyTo(output) }
                                 }
-                                if (tempFile.exists() && tempFile.length() > 0) {
+                                if (tempFile.exists() && tempFile.length() > 512L) {
                                     if (uploadRecordingAutoSync(token, tempFile, name, modSec * 1000L)) {
                                         markRecUploaded(uriKey)
                                         uploadedCount++
@@ -533,23 +588,9 @@ class CallService : Service() {
 
                 // 2. Fallback: direct OEM folder scan (old & new files)
                 if (uploadedCount < maxPerSweep) {
-                    val root = Environment.getExternalStorageDirectory()
-                    val folders = listOf(
-                        File(root, "Recordings/Call"),
-                        File(root, "Recordings/Record/Call"),
-                        File(root, "Recordings/Call Recordings"),
-                        File(root, "MIUI/sound_recorder/call_rec"),
-                        File(root, "SoundRecorder/CallRec"),
-                        File(root, "Voice Recorder/Call"),
-                        File(root, "CallRecordings"),
-                        File(root, "Sounds/CallRecordings"),
-                        File(root, "Record/Call"),
-                        File(root, "Music/Recordings/Call Recordings"),
-                        File(root, "Audio/Call")
-                    )
-                    for (dir in folders) {
+                    for (dir in oemRecordingFolders()) {
                         if (!dir.exists() || !dir.isDirectory) continue
-                        val files = dir.listFiles()?.filter { it.isFile && it.length() > 0 }
+                        val files = dir.listFiles()?.filter { isAudioRecordingFile(it) }
                             ?.sortedByDescending { it.lastModified() } ?: continue
                         for (f in files) {
                             if (uploadedCount >= maxPerSweep) break
@@ -561,6 +602,10 @@ class CallService : Service() {
                             }
                         }
                     }
+                }
+                // Continue automatically if this batch hit the cap (catches up older recordings in background)
+                if (uploadedCount >= maxPerSweep) {
+                    handler.postDelayed({ sweepAllCallRecordings() }, 30_000)
                 }
             } catch (_: Exception) {
             } finally {

@@ -75,12 +75,12 @@ def setup_initial_admin(payload: SetupAdminRequest, request: Request, db: Sessio
 @router.post("/login", response_model=TokenResponse)
 def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
     client_ip = get_client_ip(request)
-    check_rate_limit(client_ip)
-
     username = payload.username.strip().lower()
+    check_rate_limit(client_ip, username)
+
     user = db.query(User).filter(User.username == username).first()
     if not user or not verify_password(payload.password, user.password_hash):
-        record_login_attempt(client_ip)
+        record_login_attempt(client_ip, username)
         log_audit(db, None, "LOGIN_FAILED", "User", username, "Invalid credentials", client_ip)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password.")
 

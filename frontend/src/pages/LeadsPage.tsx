@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import {
   Search, Plus, Phone, Trash2, Upload, Download, UserCheck, X, Send, Clock, Save, Filter, ChevronLeft, ChevronRight, Users
 } from 'lucide-react';
@@ -6,6 +6,7 @@ import { WhatsAppIcon } from '../components/WhatsAppIcon';
 import { api } from '../services/api';
 import { Lead, User, DiallerTarget } from '../types';
 import { useAuth } from '../contexts/AuthContext';
+import { useAdvisorUi } from '../contexts/AdvisorUiContext';
 import { sendWhatsAppSmart } from '../components/ContactDetailDrawer';
 import { WhatsAppModal, WhatsAppTarget } from '../components/WhatsAppModal';
 import { formatPhone } from '../utils/format';
@@ -55,18 +56,18 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
   const [waModalTarget, setWaModalTarget] = useState<WhatsAppTarget | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
-  const [uiConfig, setUiConfig] = useState<any>({
-    show_filters: true,
-    mask_numbers: false,
-    allow_add_lead: true,
-    allow_whatsapp: true,
-    allow_export: false,
-    allow_delete: false,
-  });
+  const [loadingLeads, setLoadingLeads] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<Lead | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const reqIdRef = useRef(0);
+  const { uiConfig } = useAdvisorUi();
 
-  useEffect(() => {
-    api.get('/api/settings/advisor-ui').then((res) => setUiConfig(res.data)).catch(() => {});
-  }, []);
+  const flashNotice = (msg: string) => {
+    setNotice(msg);
+    setTimeout(() => setNotice(''), 3500);
+  };
 
   const canSeeFilters = isAdmin || uiConfig.show_filters !== false;
   const shouldMask = !isAdmin && uiConfig.mask_numbers === true;
@@ -95,41 +96,59 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
   });
 
   const loadLeads = async () => {
-    const params: any = {};
-    if (filterMode === 'unassigned') params.unassigned_only = true;
-    const res = await api.get('/api/leads', { params });
-    const rows: Lead[] = res.data;
-    const othersSet = new Set(['Busy / Switched Off', 'Not Reachable', 'Call Cut', 'Not Picked', 'Regular Client', 'Not Connected', 'Not Contacted', 'Busy', 'Switched Off']);
-    if (filterMode === 'contacts') {
-      setLeads(rows.filter((l) => l.lead_source === 'Phone Sync' && !l.customer_name.startsWith('Unknown (')));
-    } else if (filterMode === 'interested') {
-      setLeads(rows.filter((l) => l.lead_status === 'Interested'));
-    } else if (filterMode === 'not_interested') {
-      setLeads(rows.filter((l) => l.lead_status === 'Not Interested'));
-    } else if (filterMode === 'others') {
-      setLeads(rows.filter((l) => othersSet.has(l.lead_status)));
-    } else if (filterMode === 'hot') {
-      setLeads(rows.filter((l) => l.lead_status === 'Hot Lead'));
-    } else if (filterMode === 'all') {
-      // Only New leads remain in All Leads / My Leads
-      setLeads(
-        rows.filter((l) => l.lead_source !== 'Phone Sync' && l.lead_source !== 'Direct Dial' && l.lead_status === 'New')
-      );
-    } else {
+    // Cancel any in-flight tab request so rapid tab switching NEVER shows stale rows
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const reqId = ++reqIdRef.current;
+
+    setLoadingLeads(true);
+    setLoadError('');
+    try {
+      const params: any = { filter_mode: filterMode };
+      const res = await api.get('/api/leads', { params, signal: controller.signal });
+      if (reqId !== reqIdRef.current) return;
+      const rows: Lead[] = Array.isArray(res.data) ? res.data : (res.data?.items || []);
       setLeads(rows);
+    } catch (err: any) {
+      if (err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError' || err?.name === 'AbortError') return;
+      if (reqId !== reqIdRef.current) return;
+      setLoadError(err?.response?.data?.detail || 'Failed to load leads. Please retry.');
+    } finally {
+      if (reqId === reqIdRef.current) setLoadingLeads(false);
     }
   };
 
   useEffect(() => {
+    // Clear stale rows immediately on tab change so old tab's leads never flash under the new heading
+    setLeads([]);
+    setSelectedIds([]);
+    setOthersSubTab('All');
     setSelectedStatuses(filterMode === 'hot' ? ['Hot Lead'] : []);
     loadLeads();
     if (isAdmin) {
-      api.get('/api/users').then((res) => setStaffList(res.data.filter((u: User) => u.role === 'STAFF' && u.is_active)));
+      api.get('/api/users').then((res) => setStaffList(res.data.filter((u: User) => u.role === 'STAFF' && u.is_active))).catch(() => {});
     }
     const onUpdated = () => loadLeads();
     window.addEventListener('mo-crm:leads-updated', onUpdated);
-    return () => window.removeEventListener('mo-crm:leads-updated', onUpdated);
+    return () => {
+      abortRef.current?.abort();
+      window.removeEventListener('mo-crm:leads-updated', onUpdated);
+    };
   }, [filterMode]);
+
+  useEffect(() => {
+    if (!showAddModal && !deleteTarget && !detailData) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowAddModal(false);
+        setDeleteTarget(null);
+        setDetailData(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showAddModal, deleteTarget, detailData]);
 
   const toggleMulti = (list: string[], value: string, setter: (v: string[]) => void) => {
     setter(list.includes(value) ? list.filter((x) => x !== value) : [...list, value]);
@@ -237,11 +256,18 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
     window.dispatchEvent(new CustomEvent('mo-crm:leads-updated'));
   };
 
-  const handleDelete = async (leadId: number) => {
-    if (!confirm('Delete this lead permanently?')) return;
-    await api.delete(`/api/leads/${leadId}`);
-    if (detailData?.lead?.id === leadId) setDetailData(null);
+  const handleDelete = (lead: Lead) => {
+    setDeleteTarget(lead);
+  };
+
+  const confirmDeleteLead = async () => {
+    if (!deleteTarget) return;
+    await api.delete(`/api/leads/${deleteTarget.id}`);
+    if (detailData?.lead?.id === deleteTarget.id) setDetailData(null);
+    flashNotice(`Deleted ${deleteTarget.customer_name}.`);
+    setDeleteTarget(null);
     loadLeads();
+    window.dispatchEvent(new CustomEvent('mo-crm:leads-updated'));
   };
 
   const openLeadDetail = async (leadId: number) => {
@@ -342,11 +368,18 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const fd = new FormData();
-    fd.append('file', file);
-    const res = await api.post('/api/leads/import', fd);
-    alert(`Imported ${res.data.imported} leads.`);
-    loadLeads();
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await api.post('/api/leads/import', fd);
+      flashNotice(`Imported ${res.data.imported} lead(s) successfully.`);
+      loadLeads();
+      window.dispatchEvent(new CustomEvent('mo-crm:leads-updated'));
+    } catch (err: any) {
+      setLoadError(err?.response?.data?.detail || 'Import failed. Please check your CSV/XLSX file.');
+    } finally {
+      e.target.value = '';
+    }
   };
 
   const handleExport = async () => {
@@ -371,6 +404,23 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
 
   return (
     <div className="space-y-4">
+      {notice && (
+        <div className="px-4 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
+          {notice}
+        </div>
+      )}
+      {loadError && (
+        <div className="px-4 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700 flex items-center justify-between gap-2">
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={loadLeads}
+            className="px-2.5 py-1 rounded-lg bg-white border border-rose-300 text-rose-700 hover:bg-rose-100 text-[11px] font-bold"
+          >
+            Retry
+          </button>
+        </div>
+      )}
       {/* Sub-Tabs for Others Section (Follow-ups style) */}
       {filterMode === 'others' && (
         <div className="flex flex-wrap gap-2">
@@ -411,6 +461,9 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-2" />
               <input
+                id={`leads-search-${filterMode}`}
+                name="leads_search"
+                aria-label="Search leads"
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -469,8 +522,9 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
           )}
           {canAddLead && (
             <button
+              type="button"
               onClick={() => setShowAddModal(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-navy-900 hover:bg-navy-800 text-white text-xs font-semibold rounded-lg"
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-950 hover:bg-indigo-900 text-white text-xs font-semibold rounded-lg"
             >
               <Plus className="w-3.5 h-3.5" />
               Add Lead
@@ -481,10 +535,13 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
 
       {/* Bulk Assignment Bar (Admin Only) */}
       {isAdmin && selectedIds.length > 0 && (
-        <div className="bg-navy-900 text-white rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="bg-indigo-950 text-white rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs font-semibold">{selectedIds.length} lead(s) selected</span>
           <div className="flex items-center gap-2">
             <select
+              id="bulk-assign-select"
+              name="bulk_assign_to"
+              aria-label="Select advisor to assign leads"
               value={assignToId}
               onChange={(e) => setAssignToId(e.target.value)}
               className="text-xs text-slate-900 rounded-lg px-2.5 py-1.5"
@@ -617,9 +674,12 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
                   {isAdmin && <td className="px-4 py-3.5 text-sm whitespace-nowrap">{lead.lead_source}</td>}
                   <td className="px-4 py-3.5 whitespace-nowrap">
                     <select
+                      id={`lead-status-${lead.id}`}
+                      name={`lead_status_${lead.id}`}
+                      aria-label={`Lead status for ${lead.customer_name}`}
                       value={lead.lead_status}
                       onChange={(e) => handleStatusChange(lead.id, e.target.value)}
-                      className="text-sm border border-slate-300 rounded-lg px-3 py-1.5 bg-white font-medium text-slate-800"
+                      className="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-medium text-slate-800"
                     >
                       {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
                     </select>
@@ -664,9 +724,10 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
                       {canDelete && (
                         <button
                           type="button"
-                          onClick={() => handleDelete(lead.id)}
+                          onClick={() => handleDelete(lead)}
                           className="inline-flex items-center p-1.5 ml-2 rounded-lg text-rose-600 hover:bg-rose-50"
                           title="Delete Lead"
+                          aria-label={`Delete ${lead.customer_name}`}
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -675,7 +736,14 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
                   </td>
                 </tr>
               ))}
-              {filteredLeads.length === 0 && (
+              {loadingLeads && (
+                <tr>
+                  <td colSpan={isAdmin ? (filterMode === 'unassigned' ? 6 : 7) : 4} className="px-4 py-10 text-center text-xs text-slate-400">
+                    Loading...
+                  </td>
+                </tr>
+              )}
+              {!loadingLeads && filteredLeads.length === 0 && (
                 <tr>
                   <td colSpan={isAdmin ? (filterMode === 'unassigned' ? 6 : 7) : 4} className="px-4 py-10 text-center">
                     <Users className="w-8 h-8 text-slate-300 mx-auto mb-2" />
@@ -1185,6 +1253,34 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
         </div>
       )}
       <WhatsAppModal target={waModalTarget} onClose={() => setWaModalTarget(null)} />
+
+      {/* Delete Lead Confirmation Modal (replaces native browser confirm) */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setDeleteTarget(null)}>
+          <div className="bg-white rounded-2xl w-full max-w-sm p-5 space-y-3 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-sm font-bold text-slate-900">Delete Lead Permanently?</h3>
+            <p className="text-xs text-slate-600">
+              Are you sure you want to delete <strong>{deleteTarget.customer_name}</strong> ({displayPhone(deleteTarget.mobile_number)})? This cannot be undone.
+            </p>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="px-4 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeleteLead}
+                className="px-4 py-1.5 text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white rounded-lg"
+              >
+                Delete Lead
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

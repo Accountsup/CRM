@@ -14,17 +14,36 @@ export const StaffManagementPage: React.FC = () => {
   const [resetError, setResetError] = useState('');
   const [revokeTarget, setRevokeTarget] = useState<any | null>(null);
   const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
   const [form, setForm] = useState({ username: '', full_name: '', password: '', phone: '', role: 'STAFF' });
 
   const load = async () => {
-    const [uRes, dRes] = await Promise.all([api.get('/api/users'), api.get('/api/devices')]);
-    setUsers(uRes.data || []);
-    setDevices(dRes.data || []);
+    setError('');
+    try {
+      const [uRes, dRes] = await Promise.all([api.get('/api/users'), api.get('/api/devices')]);
+      setUsers(Array.isArray(uRes.data) ? uRes.data : (uRes.data?.users || []));
+      setDevices(Array.isArray(dRes.data) ? dRes.data : (dRes.data?.devices || []));
+    } catch (err: any) {
+      setError(err.response?.data?.detail || 'Failed to load advisors and paired devices.');
+    }
   };
 
   useEffect(() => {
     load();
   }, []);
+
+  useEffect(() => {
+    if (!showAdd && !resetTarget && !revokeTarget) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowAdd(false);
+        setResetTarget(null);
+        setRevokeTarget(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showAdd, resetTarget, revokeTarget]);
 
   const flashNotice = (msg: string) => {
     setNotice(msg);
@@ -71,6 +90,14 @@ export const StaffManagementPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {error && (
+        <div className="px-4 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700 flex items-center justify-between gap-2">
+          <span>{error}</span>
+          <button type="button" onClick={load} className="px-2.5 py-1 rounded-lg bg-white border border-rose-300 text-rose-700 hover:bg-rose-100 text-[11px] font-bold">
+            Retry
+          </button>
+        </div>
+      )}
       {notice && (
         <div className="px-4 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
           {notice}

@@ -4,25 +4,35 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile, File
 from fastapi.responses import StreamingResponse
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_
 import openpyxl
 
 from app.database.session import get_db
 from app.models.models import Lead, LeadAssignment, LeadRemark, FollowUp, CallRequest, CallLog, User
 from app.schemas.schemas import LeadCreate, LeadUpdate, LeadOut, LeadAssignRequest, LeadRemarkCreate, PhoneSyncRequest
-from app.security.auth import get_current_user, require_admin, log_audit, get_client_ip
+from app.security.auth import (
+    get_current_user, require_admin, log_audit, get_client_ip,
+    get_advisor_ui_config_dict,
+)
+from app.utils.time_utils import normalize_phone_last10, mask_phone
 from app.api.calls import _resolve_user_or_device
 
 router = APIRouter(prefix="/api/leads", tags=["Leads"])
 
+OPENED_STATUSES = {"Account Opened", "Converted", "Success"}
+OTHERS_STATUSES = {
+    "Busy / Switched Off", "Not Reachable", "Call Cut", "Not Picked",
+    "Regular Client", "Not Connected", "Not Contacted", "Busy", "Switched Off",
+}
 
-def _lead_to_out(lead: Lead) -> LeadOut:
+
+def _lead_to_out(lead: Lead, mask_numbers: bool = False) -> LeadOut:
     return LeadOut(
         id=lead.id,
         customer_name=lead.customer_name,
-        mobile_number=lead.mobile_number,
-        alternate_mobile=lead.alternate_mobile,
+        mobile_number=mask_phone(lead.mobile_number) if mask_numbers else lead.mobile_number,
+        alternate_mobile=(mask_phone(lead.alternate_mobile) if (mask_numbers and lead.alternate_mobile) else lead.alternate_mobile),
         email=lead.email,
         city=lead.city,
         state=lead.state,
@@ -50,7 +60,7 @@ def _check_lead_access(lead: Lead, user: User):
         raise HTTPException(status_code=403, detail="You do not have permission to access this lead.")
 
 
-@router.get("", response_model=list[LeadOut])
+@router.get("")
 def list_leads(
     search: Optional[str] = None,
     source: Optional[str] = None,
@@ -58,21 +68,43 @@ def list_leads(
     priority: Optional[str] = None,
     assigned_to_id: Optional[int] = None,
     unassigned_only: bool = False,
+    filter_mode: Optional[str] = None,
     sort_by: str = Query(default="created_at"),
     sort_dir: str = Query(default="desc"),
+    page: int = Query(default=1, ge=1),
+    limit: Optional[int] = Query(default=None, ge=1, le=500),
+    paginated: bool = False,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    query = db.query(Lead)
-    if current_user.role.name != "ADMIN":
+    is_admin = current_user.role.name == "ADMIN"
+    should_mask = (not is_admin) and bool(get_advisor_ui_config_dict(db).get("mask_numbers"))
+
+    query = db.query(Lead).options(joinedload(Lead.assigned_to))
+    if not is_admin:
         query = query.filter(Lead.assigned_to_id == current_user.id)
     else:
-        if unassigned_only:
+        if unassigned_only or filter_mode == "unassigned":
             query = query.filter(Lead.assigned_to_id.is_(None))
         elif assigned_to_id is not None:
             query = query.filter(Lead.assigned_to_id == assigned_to_id)
 
-    if search:
+    if filter_mode == "contacts":
+        query = query.filter(Lead.lead_source == "Phone Sync", ~Lead.customer_name.like("Unknown (%"))
+    elif filter_mode == "interested":
+        query = query.filter(Lead.lead_status == "Interested")
+    elif filter_mode == "not_interested":
+        query = query.filter(Lead.lead_status == "Not Interested")
+    elif filter_mode == "others":
+        query = query.filter(Lead.lead_status.in_(list(OTHERS_STATUSES)))
+    elif filter_mode == "hot":
+        query = query.filter(Lead.lead_status == "Hot Lead")
+    elif filter_mode == "all":
+        query = query.filter(~Lead.lead_source.in_(["Phone Sync", "Direct Dial"]), Lead.lead_status == "New")
+    elif filter_mode == "account_opened":
+        query = query.filter(Lead.lead_status.in_(list(OPENED_STATUSES)))
+
+    if search and search.strip():
         term = f"%{search.strip()}%"
         query = query.filter(
             or_(
@@ -80,6 +112,7 @@ def list_leads(
                 Lead.mobile_number.ilike(term),
                 Lead.alternate_mobile.ilike(term),
                 Lead.city.ilike(term),
+                Lead.client_code.ilike(term),
             )
         )
     if source:
@@ -91,13 +124,28 @@ def list_leads(
 
     sort_col = getattr(Lead, sort_by, Lead.created_at)
     query = query.order_by(sort_col.asc() if sort_dir == "asc" else sort_col.desc())
-    return [_lead_to_out(l) for l in query.all()]
+
+    if paginated:
+        effective_limit = limit or 50
+        total = query.count()
+        items = query.offset((page - 1) * effective_limit).limit(effective_limit).all()
+        return {
+            "items": [_lead_to_out(l, mask_numbers=should_mask) for l in items],
+            "total": total,
+            "page": page,
+            "page_size": effective_limit,
+        }
+
+    if limit is not None:
+        query = query.offset((page - 1) * limit).limit(limit)
+    return [_lead_to_out(l, mask_numbers=should_mask) for l in query.all()]
 
 
 @router.get("/check-duplicate")
 def check_duplicate(mobile: str, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     cleaned = mobile.strip()
-    query = db.query(Lead).filter(Lead.mobile_number == cleaned)
+    p10 = normalize_phone_last10(cleaned)
+    query = db.query(Lead).filter(or_(Lead.mobile_number == cleaned, Lead.phone_last10 == p10) if p10 else Lead.mobile_number == cleaned)
     # Never leak another advisor's leads/contacts
     if current_user.role.name != "ADMIN":
         query = query.filter(Lead.assigned_to_id == current_user.id)
@@ -119,6 +167,7 @@ def create_lead(payload: LeadCreate, request: Request, db: Session = Depends(get
     lead = Lead(
         customer_name=payload.customer_name.strip(),
         mobile_number=payload.mobile_number.strip(),
+        phone_last10=normalize_phone_last10(payload.mobile_number),
         alternate_mobile=payload.alternate_mobile,
         email=payload.email,
         city=payload.city,
@@ -157,8 +206,9 @@ def get_lead_detail(lead_id: int, db: Session = Depends(get_db), current_user: U
     followups = db.query(FollowUp).filter(FollowUp.lead_id == lead.id).order_by(FollowUp.followup_date.desc()).all()
     calls = db.query(CallRequest).filter(CallRequest.lead_id == lead.id).order_by(CallRequest.requested_at.desc()).all()
 
+    should_mask = (current_user.role.name != "ADMIN") and bool(get_advisor_ui_config_dict(db).get("mask_numbers"))
     return {
-        "lead": _lead_to_out(lead),
+        "lead": _lead_to_out(lead, mask_numbers=should_mask),
         "remarks": [
             {"id": r.id, "remark": r.remark, "user_id": r.user_id, "created_at": r.created_at}
             for r in remarks
@@ -209,12 +259,18 @@ def update_lead(lead_id: int, payload: LeadUpdate, request: Request, db: Session
 
     update_data = payload.model_dump(exclude_unset=True)
     for field, value in update_data.items():
+        if field in ("mobile_number", "alternate_mobile") and isinstance(value, str) and value.upper().startswith("X"):
+            # Do not overwrite real phone number with a masked placeholder
+            continue
         setattr(lead, field, value)
+    if "mobile_number" in update_data and lead.mobile_number:
+        lead.phone_last10 = normalize_phone_last10(lead.mobile_number)
     lead.updated_by_id = current_user.id
     db.commit()
     db.refresh(lead)
     log_audit(db, current_user.id, "UPDATE_LEAD", "Lead", lead.id, f"Updated fields: {list(update_data.keys())}", get_client_ip(request))
-    return _lead_to_out(lead)
+    should_mask = (current_user.role.name != "ADMIN") and bool(get_advisor_ui_config_dict(db).get("mask_numbers"))
+    return _lead_to_out(lead, mask_numbers=should_mask)
 
 
 @router.delete("/{lead_id}")
@@ -304,6 +360,7 @@ async def import_leads(file: UploadFile = File(...), request: Request = None, db
         lead = Lead(
             customer_name=name,
             mobile_number=mobile,
+            phone_last10=normalize_phone_last10(mobile),
             email=str(r.get("email") or r.get("Email") or "").strip() or None,
             city=str(r.get("city") or r.get("City") or "").strip() or None,
             lead_source=str(r.get("lead_source") or r.get("Lead Source") or "Manual").strip() or "Manual",
@@ -461,6 +518,7 @@ def sync_phone_contacts_and_calls(
             lead = Lead(
                 customer_name=name,
                 mobile_number=c.phone.strip(),
+                phone_last10=digits,
                 lead_source="Phone Sync",
                 lead_status="New",
                 assigned_to_id=current_user.id,
@@ -524,6 +582,7 @@ def sync_phone_contacts_and_calls(
             lead = Lead(
                 customer_name=c_name,
                 mobile_number=cl.phone.strip(),
+                phone_last10=digits,
                 lead_source="Phone Sync",
                 lead_status="Not Connected" if cl.duration_sec <= 0 else "New",
                 assigned_to_id=current_user.id,
@@ -580,18 +639,18 @@ def google_sheet_webhook(
     from app.config import settings
     from app.models.models import Role
 
-    expected = os.environ.get("GOOGLE_SHEET_SECRET") or settings.SECRET_KEY
+    expected = settings.GOOGLE_SHEET_SECRET or settings.SECRET_KEY
     provided = request.headers.get("X-Webhook-Secret", "")
     if not provided or provided != expected:
         raise HTTPException(status_code=401, detail="Invalid webhook secret.")
 
     raw_mobile = str(payload.get("mobile_number") or "").strip()
     mobile, alt_mobile = _split_phones(raw_mobile)
-    if len(_normalize_digits(mobile)) < 7:
+    digits = _normalize_digits(mobile)
+    if len(digits) < 7:
         raise HTTPException(status_code=400, detail="valid mobile_number is required.")
     name = str(payload.get("customer_name") or "").strip()[:150] or f"Unknown ({mobile})"
 
-    digits = _normalize_digits(mobile)
     assigned_id = None
     assigned_username = str(payload.get("assigned_username") or "").strip().lower()
     if assigned_username:
@@ -599,11 +658,7 @@ def google_sheet_webhook(
         if u:
             assigned_id = u.id
 
-    existing_lead = None
-    for l in db.query(Lead).all():
-        if _normalize_digits(l.mobile_number) == digits:
-            existing_lead = l
-            break
+    existing_lead = db.query(Lead).filter(Lead.phone_last10 == digits).first()
 
     if existing_lead:
         existing_lead.customer_name = name
@@ -634,6 +689,7 @@ def google_sheet_webhook(
     lead = Lead(
         customer_name=name,
         mobile_number=mobile,
+        phone_last10=digits,
         alternate_mobile=alt_mobile,
         city=str(payload.get("city") or "").strip()[:80] or None,
         product_interest=str(payload.get("product_interest") or "").strip()[:120] or None,
@@ -662,7 +718,7 @@ def google_sheet_full_sync(
     import os
     from app.config import settings
 
-    expected = os.environ.get("GOOGLE_SHEET_SECRET") or settings.SECRET_KEY
+    expected = settings.GOOGLE_SHEET_SECRET or settings.SECRET_KEY
     provided = request.headers.get("X-Webhook-Secret", "")
     if not provided or provided != expected:
         raise HTTPException(status_code=401, detail="Invalid webhook secret.")
@@ -727,6 +783,7 @@ def google_sheet_full_sync(
             lead = Lead(
                 customer_name=name,
                 mobile_number=mobile,
+                phone_last10=digits,
                 alternate_mobile=alt_mobile,
                 city=str(r.get("city") or "").strip()[:80] or None,
                 product_interest=str(r.get("product_interest") or "").strip()[:120] or None,

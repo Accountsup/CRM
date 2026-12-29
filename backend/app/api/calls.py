@@ -7,15 +7,21 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel
+from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload
 from app.config import BASE_DIR
 from app.database.session import get_db
 from app.models.models import CallRequest, CallLog, Lead, User, AndroidDevice
 from app.schemas.schemas import CallRequestCreate, CallOutcomeCreate
-from app.security.auth import get_current_user, security_scheme, decode_access_token
+from app.security.auth import (
+    get_current_user, security_scheme, decode_access_token,
+    find_active_device_by_token, get_advisor_ui_config_dict,
+)
+from app.utils.time_utils import ist_today_start_utc, normalize_phone_last10, mask_phone
 from app.websocket.manager import manager
 from app.services.r2_storage import is_r2_enabled, upload_bytes_to_r2, r2_object_exists, get_r2_object_bytes
 
@@ -94,7 +100,13 @@ async def send_whatsapp_to_phone(
     current_user: User = Depends(get_current_user),
 ):
     """Send a pre-filled WhatsApp message intent to the user's paired Android phone."""
-    digits = "".join(ch for ch in payload.phone_number if ch.isdigit())
+    raw_phone = payload.phone_number.strip()
+    if payload.lead_id:
+        lead_row = db.query(Lead).filter(Lead.id == payload.lead_id).first()
+        if lead_row and (current_user.role.name == "ADMIN" or lead_row.assigned_to_id == current_user.id):
+            if not raw_phone or raw_phone.upper().startswith("X"):
+                raw_phone = lead_row.mobile_number
+    digits = "".join(ch for ch in raw_phone if ch.isdigit())
     if len(digits) < 7:
         raise HTTPException(status_code=400, detail="Invalid phone number.")
     formatted = f"91{digits}" if len(digits) == 10 else digits
@@ -123,7 +135,7 @@ def _resolve_user_or_device(
     if not credentials:
         raise HTTPException(status_code=401, detail="Authentication required.")
     token = credentials.credentials
-    device = db.query(AndroidDevice).filter(AndroidDevice.device_token == token, AndroidDevice.is_active == True).first()
+    device = find_active_device_by_token(db, token)
     if device and device.user and device.user.is_active:
         return device.user
     payload = decode_access_token(token)
@@ -137,28 +149,31 @@ def _resolve_user_or_device(
 @router.post("/request")
 async def request_call(payload: CallRequestCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     phone = payload.phone_number.strip()
-    if len(phone) < 7:
-        raise HTTPException(status_code=400, detail="Invalid phone number.")
-
     lead = None
     if payload.lead_id is not None:
         candidate = db.query(Lead).filter(Lead.id == payload.lead_id).first()
         if candidate and (current_user.role.name == "ADMIN" or candidate.assigned_to_id == current_user.id):
             lead = candidate
+            if not phone or phone.upper().startswith("X"):
+                phone = candidate.mobile_number
+    if len("".join(ch for ch in phone if ch.isdigit())) < 7:
+        raise HTTPException(status_code=400, detail="Invalid phone number.")
 
     if not lead:
         # Strict advisor privacy, zero dialing boundaries:
         # Only match a lead already assigned to THIS user; otherwise create a private Direct Dial entry.
         # Any advisor can dial any random number without ever being blocked or seeing another advisor's lead.
+        p10 = normalize_phone_last10(phone)
         lead = (
             db.query(Lead)
-            .filter(Lead.mobile_number == phone, Lead.assigned_to_id == current_user.id)
+            .filter(Lead.assigned_to_id == current_user.id, or_(Lead.mobile_number == phone, Lead.phone_last10 == p10))
             .first()
         )
         if not lead:
             lead = Lead(
                 customer_name=f"Unknown ({phone})",
                 mobile_number=phone,
+                phone_last10=p10,
                 lead_source="Direct Dial",
                 lead_status="New",
                 assigned_to_id=current_user.id,
@@ -336,23 +351,60 @@ def get_pending_disposition(db: Session = Depends(get_db), current_user: User = 
 
 
 @router.get("/history")
-def call_history(limit: int = 100, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def call_history(
+    limit: int = Query(default=100, ge=1, le=500),
+    page: int = Query(default=1, ge=1),
+    scope: str = Query(default="all"),  # "today" (IST) or "all"
+    search: Optional[str] = None,
+    disposition: Optional[str] = None,
+    recording_status: Optional[str] = None,
+    paginated: bool = False,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    is_admin = current_user.role.name == "ADMIN"
+    should_mask = (not is_admin) and bool(get_advisor_ui_config_dict(db).get("mask_numbers"))
+
     query = db.query(CallRequest).options(
         joinedload(CallRequest.staff),
         joinedload(CallRequest.lead).joinedload(Lead.assigned_to),
         joinedload(CallRequest.call_log),
     )
-    if current_user.role.name != "ADMIN":
+    if not is_admin:
         query = query.filter(CallRequest.staff_id == current_user.id)
+    if scope == "today":
+        query = query.filter(CallRequest.requested_at >= ist_today_start_utc())
 
-    items = query.order_by(CallRequest.requested_at.desc()).limit(limit).all()
-    return [
+    if search and search.strip():
+        term = f"%{search.strip()}%"
+        query = query.outerjoin(Lead, CallRequest.lead_id == Lead.id).outerjoin(CallLog, CallLog.call_request_id == CallRequest.id).filter(
+            or_(
+                CallRequest.customer_name.ilike(term),
+                CallRequest.phone_number.ilike(term),
+                Lead.customer_name.ilike(term),
+                CallLog.outcome.ilike(term),
+                CallLog.remarks.ilike(term),
+            )
+        )
+    if disposition and disposition != "All":
+        query = query.join(CallLog, CallLog.call_request_id == CallRequest.id).filter(CallLog.outcome == disposition)
+    if recording_status and recording_status != "All":
+        if recording_status == "Uploaded":
+            query = query.join(CallLog, CallLog.call_request_id == CallRequest.id).filter(CallLog.recording_filename.isnot(None))
+        else:
+            query = query.filter(CallRequest.recording_status == recording_status)
+
+    total = query.count() if paginated else 0
+    offset = (page - 1) * limit if paginated else 0
+    items = query.order_by(CallRequest.requested_at.desc()).offset(offset).limit(limit).all()
+
+    rows = [
         {
             "id": c.id,
             "request_uid": c.request_uid,
             "lead_id": c.lead_id,
             "customer_name": c.lead.customer_name if c.lead else c.customer_name,
-            "phone_number": c.phone_number,
+            "phone_number": mask_phone(c.phone_number) if should_mask else c.phone_number,
             "staff_id": c.staff_id,
             "staff_name": c.staff.full_name if c.staff else (c.lead.assigned_to.full_name if c.lead and c.lead.assigned_to else ""),
             "status": c.status,
@@ -370,6 +422,15 @@ def call_history(limit: int = 100, db: Session = Depends(get_db), current_user: 
         }
         for c in items
     ]
+    if paginated:
+        return {
+            "items": rows,
+            "total": total,
+            "page": page,
+            "page_size": limit,
+            "scope": scope,
+        }
+    return rows
 
 
 @router.get("/{call_request_id}")
@@ -439,36 +500,11 @@ def update_recording_status(
     return {"status": call_req.recording_status}
 
 
-@router.post("/recording-auto")
-async def upload_recording_auto(
-    file: UploadFile = File(...),
-    phone_number: Optional[str] = Form(default=None),
-    contact_name: Optional[str] = Form(default=None),
-    timestamp_ms: Optional[int] = Form(default=None),
-    db: Session = Depends(get_db),
-    current_user: User = Depends(_resolve_user_or_device),
-):
-    """Auto-upload ANY old or new recording from the phone's recording folder (CRM call or direct call).
-    Matches existing CallHistory row by timestamp/phone when possible; deduplicates by content hash."""
-    content = await file.read()
-    if not content:
-        raise HTTPException(status_code=400, detail="Empty recording file.")
-
-    digest = hashlib.sha256(content).hexdigest()[:12]
-    ext = Path(file.filename or "audio.m4a").suffix.lower() or ".m4a"
-    safe_stem = f"auto_{current_user.id}_{digest}"
-
-    # Duplicate check: skip if this exact file hash was already stored (R2 or local)
-    if is_r2_enabled():
-        for check_ext in (".mp3", ext):
-            if r2_object_exists(f"{safe_stem}{check_ext}"):
-                return {"message": "Recording already uploaded.", "filename": f"{safe_stem}{check_ext}", "recording_status": "Uploaded", "duplicate": True}
-    else:
-        for existing_file in RECORDINGS_DIR.glob(f"{safe_stem}.*"):
-            if existing_file.is_file():
-                return {"message": "Recording already uploaded.", "filename": existing_file.name, "recording_status": "Uploaded", "duplicate": True}
-
+def _process_and_store_audio(safe_stem: str, ext: str, content: bytes) -> str:
+    """Blocking audio conversion (ffmpeg) + Cloudflare R2/local storage helper meant to run in a threadpool."""
     work_dir = Path(tempfile.gettempdir()) if is_r2_enabled() else RECORDINGS_DIR
+    if not is_r2_enabled():
+        RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
     dest = work_dir / f"{safe_stem}{ext}"
     dest.write_bytes(content)
     playable = _convert_to_mp3_if_needed(dest)
@@ -490,14 +526,52 @@ async def upload_recording_auto(
             final_path.unlink(missing_ok=True)
         except Exception:
             pass
+    return safe_name
+
+
+def _check_auto_dup_r2(safe_stem: str, ext: str) -> Optional[str]:
+    if is_r2_enabled():
+        for check_ext in (".mp3", ext):
+            if r2_object_exists(f"{safe_stem}{check_ext}"):
+                return f"{safe_stem}{check_ext}"
+    else:
+        for existing_file in RECORDINGS_DIR.glob(f"{safe_stem}.*"):
+            if existing_file.is_file():
+                return existing_file.name
+    return None
+
+
+@router.post("/recording-auto")
+async def upload_recording_auto(
+    file: UploadFile = File(...),
+    phone_number: Optional[str] = Form(default=None),
+    contact_name: Optional[str] = Form(default=None),
+    timestamp_ms: Optional[int] = Form(default=None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(_resolve_user_or_device),
+):
+    """Auto-upload ANY old or new recording from the phone's recording folder (CRM call or direct call).
+    Runs blocking ffmpeg conversion & R2 upload off the async event loop so WebSockets never freeze."""
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="Empty recording file.")
+
+    digest = hashlib.sha256(content).hexdigest()[:12]
+    ext = Path(file.filename or "audio.m4a").suffix.lower() or ".m4a"
+    safe_stem = f"auto_{current_user.id}_{digest}"
+
+    existing_name = await run_in_threadpool(_check_auto_dup_r2, safe_stem, ext)
+    if existing_name:
+        return {"message": "Recording already uploaded.", "filename": existing_name, "recording_status": "Uploaded", "duplicate": True}
+
+    safe_name = await run_in_threadpool(_process_and_store_audio, safe_stem, ext, content)
 
     rec_dt = (
         datetime.fromtimestamp(timestamp_ms / 1000.0, tz=timezone.utc)
         if timestamp_ms and timestamp_ms > 0
         else datetime.now(timezone.utc)
     )
-    phone_digits = "".join(ch for ch in (phone_number or "") if ch.isdigit())
-    phone_key = phone_digits[-10:] if len(phone_digits) >= 10 else phone_digits
+    phone_key = normalize_phone_last10(phone_number)
 
     # Try to attach to an existing CallRequest for this advisor within +/- 5 minutes
     candidates = (
@@ -513,13 +587,10 @@ async def upload_recording_auto(
     target_req = None
     if phone_key:
         for cr in candidates:
-            cr_d = "".join(ch for ch in (cr.phone_number or "") if ch.isdigit())
-            cr_key = cr_d[-10:] if len(cr_d) >= 10 else cr_d
-            if cr_key == phone_key:
+            if normalize_phone_last10(cr.phone_number) == phone_key:
                 target_req = cr
                 break
     if not target_req and candidates:
-        # Prefer a call without a recording yet, closest in time
         no_rec = [cr for cr in candidates if not (cr.call_log and cr.call_log.recording_filename)]
         pool = no_rec or candidates
         target_req = min(
@@ -534,11 +605,11 @@ async def upload_recording_auto(
         display_phone = (phone_number or "").strip() or "Recording"
         lead = None
         if phone_key:
-            for l in db.query(Lead).filter(Lead.assigned_to_id == current_user.id).all():
-                ld = "".join(ch for ch in (l.mobile_number or "") if ch.isdigit())
-                if (ld[-10:] if len(ld) >= 10 else ld) == phone_key:
-                    lead = l
-                    break
+            lead = (
+                db.query(Lead)
+                .filter(Lead.assigned_to_id == current_user.id, Lead.phone_last10 == phone_key)
+                .first()
+            )
         elif clean_name:
             lead = (
                 db.query(Lead)
@@ -551,6 +622,7 @@ async def upload_recording_auto(
             lead = Lead(
                 customer_name=clean_name if clean_name else (f"Unknown ({display_phone})" if phone_key else Path(file.filename or "Call Recording").stem[:80]),
                 mobile_number=display_phone[:20],
+                phone_last10=phone_key or normalize_phone_last10(display_phone),
                 lead_source="Phone Sync",
                 lead_status="New",
                 assigned_to_id=current_user.id,
@@ -621,32 +693,8 @@ async def upload_recording(
 
     try:
         ext = Path(file.filename or "audio.m4a").suffix.lower() or ".m4a"
-        safe_name = f"call_{call_request_id}_{uuid.uuid4().hex[:8]}{ext}"
-        work_dir = Path(tempfile.gettempdir()) if is_r2_enabled() else RECORDINGS_DIR
-        if not is_r2_enabled():
-            RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
-        dest = work_dir / safe_name
-        dest.write_bytes(content)
-
-        # Convert non-browser-friendly formats (.amr/.3gp/.aac/etc.) to .mp3 automatically
-        playable = _convert_to_mp3_if_needed(dest)
-        if playable != dest and playable.is_file():
-            try:
-                dest.unlink(missing_ok=True)
-            except Exception:
-                pass
-            safe_name = playable.name
-            final_path = playable
-        else:
-            final_path = dest
-
-        if is_r2_enabled():
-            mime = MIME_FALLBACKS.get(final_path.suffix.lower(), "audio/mpeg")
-            upload_bytes_to_r2(safe_name, final_path.read_bytes(), content_type=mime)
-            try:
-                final_path.unlink(missing_ok=True)
-            except Exception:
-                pass
+        safe_stem = f"call_{call_request_id}_{uuid.uuid4().hex[:8]}"
+        safe_name = await run_in_threadpool(_process_and_store_audio, safe_stem, ext, content)
 
         log = db.query(CallLog).filter(CallLog.call_request_id == call_req.id).first()
         if not log:
@@ -711,6 +759,7 @@ def get_recording(
             filename=target.name,
             media_type=media_type,
             content_disposition_type="attachment" if download else "inline",
+            headers={"Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff"},
         )
 
     # Fallback: fetch from Cloudflare R2
@@ -723,5 +772,9 @@ def get_recording(
     return Response(
         content=r2_bytes,
         media_type=media_type,
-        headers={"Content-Disposition": f'{disp}; filename="{call_req.call_log.recording_filename}"'},
+        headers={
+            "Content-Disposition": f'{disp}; filename="{call_req.call_log.recording_filename}"',
+            "Cache-Control": "private, max-age=300",
+            "X-Content-Type-Options": "nosniff",
+        },
     )

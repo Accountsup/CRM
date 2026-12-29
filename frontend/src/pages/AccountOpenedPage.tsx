@@ -18,6 +18,9 @@ export const AccountOpenedPage: React.FC<Props> = ({ onCallLead, onOpenContact }
   const [subFilter, setSubFilter] = useState<string>('All');
   const [search, setSearch] = useState('');
   const [showAdd, setShowAdd] = useState(false);
+  const [codeEditTarget, setCodeEditTarget] = useState<{ id: number; name: string; code: string } | null>(null);
+  const [codeEditValue, setCodeEditValue] = useState('');
+  const [error, setError] = useState('');
   const [waModalTarget, setWaModalTarget] = useState<WhatsAppTarget | null>(null);
   const [form, setForm] = useState({
     client_code: '',
@@ -28,13 +31,33 @@ export const AccountOpenedPage: React.FC<Props> = ({ onCallLead, onOpenContact }
   });
 
   const load = async () => {
-    const res = await api.get('/api/leads');
-    setAccounts((res.data as Lead[]).filter((l) => OPENED_STATUSES.has(l.lead_status)));
+    setError('');
+    try {
+      const res = await api.get('/api/leads', { params: { filter_mode: 'account_opened' } });
+      setAccounts(Array.isArray(res.data) ? res.data.filter((l: Lead) => OPENED_STATUSES.has(l.lead_status)) : []);
+    } catch (err: any) {
+      setError(err.response?.data?.detail || 'Failed to load opened accounts.');
+    }
   };
 
   useEffect(() => {
     load();
+    const onUpdated = () => load();
+    window.addEventListener('mo-crm:leads-updated', onUpdated);
+    return () => window.removeEventListener('mo-crm:leads-updated', onUpdated);
   }, []);
+
+  useEffect(() => {
+    if (!showAdd && !codeEditTarget) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowAdd(false);
+        setCodeEditTarget(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showAdd, codeEditTarget]);
 
   const counts = useMemo(() => {
     const c: Record<string, number> = { All: accounts.length, Working: 0, 'Follow Up': 0, 'Not Interested': 0 };
@@ -71,23 +94,38 @@ export const AccountOpenedPage: React.FC<Props> = ({ onCallLead, onOpenContact }
     });
     setShowAdd(false);
     setForm({ client_code: '', customer_name: '', mobile_number: '', account_sub_status: 'Working', city: '' });
+    window.dispatchEvent(new CustomEvent('mo-crm:leads-updated'));
     load();
   };
 
   const updateSubStatus = async (leadId: number, subStatus: string) => {
     await api.patch(`/api/leads/${leadId}`, { account_sub_status: subStatus });
+    window.dispatchEvent(new CustomEvent('mo-crm:leads-updated'));
     load();
   };
 
-  const updateClientCode = async (leadId: number, currentCode: string) => {
-    const next = prompt('Enter Motilal Oswal Client Code:', currentCode || '');
-    if (next === null) return;
-    await api.patch(`/api/leads/${leadId}`, { client_code: next.trim().toUpperCase() || null });
+  const openClientCodeModal = (lead: Lead) => {
+    setCodeEditTarget({ id: lead.id, name: lead.customer_name, code: lead.client_code || '' });
+    setCodeEditValue(lead.client_code || '');
+  };
+
+  const saveClientCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!codeEditTarget) return;
+    await api.patch(`/api/leads/${codeEditTarget.id}`, { client_code: codeEditValue.trim().toUpperCase() || null });
+    setCodeEditTarget(null);
+    window.dispatchEvent(new CustomEvent('mo-crm:leads-updated'));
     load();
   };
 
   return (
     <div className="space-y-4">
+      {error && (
+        <div className="px-4 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700 flex items-center justify-between">
+          <span>{error}</span>
+          <button type="button" onClick={load} className="px-2.5 py-1 rounded-lg bg-white border border-rose-300 text-[11px] font-bold">Retry</button>
+        </div>
+      )}
       {/* Sub-status Filter Tabs with Live Counts */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
@@ -118,10 +156,16 @@ export const AccountOpenedPage: React.FC<Props> = ({ onCallLead, onOpenContact }
           })}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[11px] text-slate-500 font-medium">
+            Showing {filtered.length} of {accounts.length}
+          </span>
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-2" />
             <input
+              id="account-opened-search"
+              name="account_opened_search"
+              aria-label="Search opened accounts"
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -158,7 +202,8 @@ export const AccountOpenedPage: React.FC<Props> = ({ onCallLead, onOpenContact }
                 <tr key={a.id} className="hover:bg-slate-50">
                   <td className="px-4 py-2.5">
                     <button
-                      onClick={() => updateClientCode(a.id, a.client_code || '')}
+                      type="button"
+                      onClick={() => openClientCodeModal(a)}
                       className="font-mono font-bold text-indigo-800 hover:underline inline-flex items-center gap-1"
                       title="Click to edit Client Code"
                     >
@@ -181,6 +226,9 @@ export const AccountOpenedPage: React.FC<Props> = ({ onCallLead, onOpenContact }
                   </td>
                   <td className="px-4 py-2.5">
                     <select
+                      id={`ao-sub-${a.id}`}
+                      name={`account_sub_status_${a.id}`}
+                      aria-label={`Account status for ${a.customer_name}`}
                       value={a.account_sub_status || 'Working'}
                       onChange={(e) => updateSubStatus(a.id, e.target.value)}
                       className="text-xs font-semibold border border-slate-200 rounded-lg px-2 py-1 bg-white"
@@ -304,6 +352,44 @@ export const AccountOpenedPage: React.FC<Props> = ({ onCallLead, onOpenContact }
         </div>
       )}
       <WhatsAppModal target={waModalTarget} onClose={() => setWaModalTarget(null)} />
+
+      {/* Edit Client Code Modal (replaces native browser prompt) */}
+      {codeEditTarget && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setCodeEditTarget(null)}>
+          <form onSubmit={saveClientCode} className="bg-white rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
+            <div className="bg-indigo-950 text-white px-5 py-3.5 flex items-center justify-between">
+              <div className="text-sm font-bold">Edit Client Code</div>
+              <button type="button" onClick={() => setCodeEditTarget(null)} aria-label="Close modal" className="p-1 rounded hover:bg-white/10">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3">
+              <div className="text-xs text-slate-600">
+                Motilal Oswal Client Code for <strong>{codeEditTarget.name}</strong>
+              </div>
+              <input
+                id="edit-client-code-input"
+                name="edit_client_code"
+                aria-label="Motilal Oswal Client Code"
+                type="text"
+                autoFocus
+                value={codeEditValue}
+                onChange={(e) => setCodeEditValue(e.target.value)}
+                placeholder="e.g. MO123456"
+                className="w-full px-3 py-2 text-xs font-mono uppercase border border-slate-300 rounded-lg"
+              />
+              <div className="flex justify-end gap-2 pt-1">
+                <button type="button" onClick={() => setCodeEditTarget(null)} className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg">
+                  Cancel
+                </button>
+                <button type="submit" className="px-4 py-2 bg-indigo-950 hover:bg-indigo-900 text-white text-xs font-semibold rounded-lg">
+                  Save Code
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 };

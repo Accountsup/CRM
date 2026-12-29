@@ -59,3 +59,15 @@ def get_r2_object_bytes(key: str) -> Optional[bytes]:
         return resp["Body"].read()
     except Exception:
         return None
+
+
+def delete_r2_object(key: str) -> bool:
+    if not is_r2_enabled():
+        return False
+    try:
+        client = _get_r2_client()
+        bucket = os.environ["R2_BUCKET"].strip()
+        client.delete_object(Bucket=bucket, Key=key)
+        return True
+    except Exception:
+        return False

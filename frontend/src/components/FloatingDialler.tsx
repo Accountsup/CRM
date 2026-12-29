@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { Phone, PhoneOff, ChevronDown, ChevronUp, Delete, CheckCircle2, History, Clock, CalendarClock, X } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { Phone, PhoneOff, Delete, CheckCircle2, History, Clock, CalendarClock, X, GripHorizontal } from 'lucide-react';
 import { WhatsAppIcon } from './WhatsAppIcon';
 import { api } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
@@ -33,7 +33,6 @@ function formatDuration(totalSeconds: number): string {
 
 export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
   const { user } = useAuth();
-  const [minimized, setMinimized] = useState(false);
   const [phone, setPhone] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [leadId, setLeadId] = useState<number | null>(null);
@@ -45,6 +44,58 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
   const [callDateTime, setCallDateTime] = useState<string>('');
   const [statusText, setStatusText] = useState<string>('Ready');
   const [deviceOnline, setDeviceOnline] = useState<boolean>(false);
+  const deviceOnlineRef = useRef<boolean>(false);
+  const connectedAtRef = useRef<string | null>(null);
+  connectedAtRef.current = connectedAt;
+
+  // Draggable/movable position (never hides/disappears)
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const dragStateRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(() => {
+    try {
+      const saved = localStorage.getItem('mo_crm_dialler_pos');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const handleDragStart = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    const rect = panelRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    dragStateRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: rect.left,
+      origY: rect.top,
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleDragMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragStateRef.current || !panelRef.current) return;
+    const { startX, startY, origX, origY } = dragStateRef.current;
+    const rect = panelRef.current.getBoundingClientRect();
+    const maxX = Math.max(8, window.innerWidth - rect.width - 8);
+    const maxY = Math.max(8, window.innerHeight - rect.height - 8);
+    const nextX = Math.min(Math.max(8, origX + (e.clientX - startX)), maxX);
+    const nextY = Math.min(Math.max(8, origY + (e.clientY - startY)), maxY);
+    setPos({ x: nextX, y: nextY });
+  };
+
+  const handleDragEnd = () => {
+    if (dragStateRef.current) {
+      dragStateRef.current = null;
+      if (pos) {
+        try {
+          localStorage.setItem('mo_crm_dialler_pos', JSON.stringify(pos));
+        } catch {
+          // ignore
+        }
+      }
+    }
+  };
 
   // Disposition state
   const [outcome, setOutcome] = useState<string>('');
@@ -73,16 +124,27 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
       const online = Array.isArray(res.data)
         ? res.data.some((d: any) => d.user_id === user.id && d.is_active && d.is_online)
         : false;
+      deviceOnlineRef.current = online;
       setDeviceOnline(online);
     } catch {
+      deviceOnlineRef.current = false;
       setDeviceOnline(false);
     }
   }, [user]);
 
   useEffect(() => {
     checkDeviceStatus();
-    const timer = setInterval(checkDeviceStatus, 10000);
-    return () => clearInterval(timer);
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') checkDeviceStatus();
+    }, 10000);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') checkDeviceStatus();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVis);
+    };
   }, [checkDeviceStatus]);
 
   // Restore any pending disposition or active call across browser refresh
@@ -134,16 +196,16 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
       setPhone(target.phoneNumber);
       setCustomerName(target.customerName);
       setLeadId(target.leadId);
-      setMinimized(false);
       checkDeviceStatus();
-      setStatusText(deviceOnline ? 'Ready to dial' : 'No Android phone connected');
+      setStatusText(deviceOnlineRef.current ? 'Ready to dial' : 'No Android phone connected');
       setCallRequestId(null);
       setConnectedAt(null);
       setEndedAt(null);
       setElapsedSeconds(0);
       setCallStatus('Ready');
     }
-  }, [target, checkDeviceStatus, deviceOnline]);
+    // Intentionally exclude deviceOnline so connection flickers never wipe an active call
+  }, [target, checkDeviceStatus]);
 
   // Auto-lookup saved contact details when typing a number manually
   // Real-time contact & lead search dropdown while typing digits in dialler (like phone dialer)
@@ -203,7 +265,7 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
     return () => clearTimeout(timer);
   }, [phone, target, callRequestId, isCallActive]);
 
-  // Poll backend call state every 1s while call is active (detects CALL_CONNECTED and remote CALL_ENDED)
+  // Poll backend call state every 1.2s while call is active (does NOT tear down on timer ticks!)
   useEffect(() => {
     if (!callRequestId || endedAt || callStatus === 'Device Offline') return;
     const interval = setInterval(async () => {
@@ -211,22 +273,24 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
         const res = await api.get(`/api/calls/${callRequestId}`);
         const c = res.data;
         setCallStatus(c.status);
-        if (c.connected_at && !connectedAt) {
+        if (c.connected_at && !connectedAtRef.current) {
           setConnectedAt(c.connected_at);
           setStatusText('CALL CONNECTED');
         }
         if (c.status === 'Ended' || c.ended_at) {
           setEndedAt(c.ended_at || new Date().toISOString());
-          setElapsedSeconds(c.duration_seconds || elapsedSeconds);
+          if (typeof c.duration_seconds === 'number' && c.duration_seconds > 0) {
+            setElapsedSeconds(c.duration_seconds);
+          }
           setStatusText('Call Ended');
           setShowDisposition(true);
         }
       } catch {
         // ignore transient poll error
       }
-    }, 1000);
+    }, 1200);
     return () => clearInterval(interval);
-  }, [callRequestId, endedAt, callStatus, connectedAt, elapsedSeconds]);
+  }, [callRequestId, endedAt, callStatus]);
 
   // Live HH:MM:SS timer strictly from connectedAt
   useEffect(() => {
@@ -491,27 +555,24 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
     { digit: '#', sub: '' },
   ];
 
-  if (minimized) {
-    return (
-      <button
-        onClick={() => setMinimized(false)}
-        className="fixed bottom-5 right-5 z-40 flex items-center gap-2 rounded-full bg-zinc-800 px-5 py-3 text-white shadow-xl hover:bg-zinc-700 border border-zinc-600"
-      >
-        <Phone className={`w-4 h-4 ${deviceOnline ? 'text-emerald-400' : 'text-rose-400'}`} />
-        <span className="text-sm font-semibold">
-          {connectedAt && !endedAt ? `Live ${formatDuration(elapsedSeconds)}` : 'Dialler'}
-        </span>
-        <ChevronUp className="w-4 h-4" />
-      </button>
-    );
-  }
-
   return (
     <>
-      <div className="fixed bottom-5 right-5 z-40 w-72 rounded-2xl bg-zinc-800/95 text-white shadow-2xl border border-zinc-500/40 overflow-hidden">
-        {/* Header */}
-        <div className="bg-zinc-900/90 text-white px-3.5 py-2.5 flex items-center justify-between border-b border-zinc-700">
+      <div
+        ref={panelRef}
+        style={pos ? { left: `${pos.x}px`, top: `${pos.y}px`, right: 'auto', bottom: 'auto' } : undefined}
+        className="fixed bottom-5 right-5 z-40 w-72 rounded-2xl bg-zinc-800/95 text-white shadow-2xl border border-zinc-500/40 overflow-hidden"
+      >
+        {/* Draggable Header (dialler never disappears/hides) */}
+        <div
+          onPointerDown={handleDragStart}
+          onPointerMove={handleDragMove}
+          onPointerUp={handleDragEnd}
+          onPointerCancel={handleDragEnd}
+          title="Drag to move dialler anywhere on screen"
+          className="bg-zinc-900/90 text-white px-3.5 py-2.5 flex items-center justify-between border-b border-zinc-700 cursor-grab active:cursor-grabbing select-none touch-none"
+        >
           <div className="flex items-center gap-2 min-w-0">
+            <GripHorizontal className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
             <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${deviceOnline ? 'bg-emerald-400' : 'bg-rose-400'}`} />
             <span className="text-xs font-semibold truncate">{user?.full_name || 'MO CRM'}</span>
             <span
@@ -524,18 +585,13 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
           </div>
           <div className="flex items-center gap-1 shrink-0">
             <button
+              type="button"
               onClick={() => setShowHistory(!showHistory)}
               title="Recent Calls"
+              aria-label="Recent Calls"
               className="p-1 rounded hover:bg-zinc-700 text-zinc-300"
             >
               <History className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => setMinimized(true)}
-              title="Minimize"
-              className="p-1 rounded hover:bg-zinc-700 text-zinc-300"
-            >
-              <ChevronDown className="w-4 h-4" />
             </button>
           </div>
         </div>

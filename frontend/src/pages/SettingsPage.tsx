@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Database, Download, ShieldCheck } from 'lucide-react';
 import { api } from '../services/api';
+import { useAdvisorUi } from '../contexts/AdvisorUiContext';
 import { formatDateTime } from '../utils/format';
 
 const ADVISOR_UI_LABELS: { key: string; label: string; desc: string }[] = [
@@ -19,22 +20,29 @@ const ADVISOR_UI_LABELS: { key: string; label: string; desc: string }[] = [
 ];
 
 export const SettingsPage: React.FC = () => {
+  const { refreshUiConfig } = useAdvisorUi();
   const [backups, setBackups] = useState<any[]>([]);
   const [logs, setLogs] = useState<any[]>([]);
   const [advisorUi, setAdvisorUi] = useState<Record<string, boolean>>({});
   const [savingUi, setSavingUi] = useState(false);
   const [downloadingBackup, setDownloadingBackup] = useState(false);
   const [backupNotice, setBackupNotice] = useState('');
+  const [error, setError] = useState('');
 
   const load = async () => {
-    const [bRes, lRes, uRes] = await Promise.all([
-      api.get('/api/settings/backups'),
-      api.get('/api/settings/audit-logs?limit=50'),
-      api.get('/api/settings/advisor-ui'),
-    ]);
-    setBackups(bRes.data || []);
-    setLogs(lRes.data || []);
-    setAdvisorUi(uRes.data || {});
+    setError('');
+    try {
+      const [bRes, lRes, uRes] = await Promise.all([
+        api.get('/api/settings/backups'),
+        api.get('/api/settings/audit-logs?limit=50'),
+        api.get('/api/settings/advisor-ui'),
+      ]);
+      setBackups(Array.isArray(bRes.data) ? bRes.data : []);
+      setLogs(Array.isArray(lRes.data) ? lRes.data : (lRes.data?.logs || []));
+      setAdvisorUi(uRes.data && typeof uRes.data === 'object' ? uRes.data : {});
+    } catch (err: any) {
+      setError(err.response?.data?.detail || 'Failed to load settings or audit logs.');
+    }
   };
 
   const toggleUiPerm = async (key: string) => {
@@ -43,6 +51,7 @@ export const SettingsPage: React.FC = () => {
     setSavingUi(true);
     try {
       await api.post('/api/settings/advisor-ui', updated);
+      await refreshUiConfig();
     } finally {
       setSavingUi(false);
     }
@@ -85,6 +94,14 @@ export const SettingsPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {error && (
+        <div className="px-4 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700 flex items-center justify-between gap-2">
+          <span>{error}</span>
+          <button type="button" onClick={load} className="px-2.5 py-1 rounded-lg bg-white border border-rose-300 text-rose-700 hover:bg-rose-100 text-[11px] font-bold">
+            Retry
+          </button>
+        </div>
+      )}
       {/* Admin God Mode: Advisor Interface & Permissions */}
       <div className="bg-white rounded-xl border border-indigo-200 shadow-sm overflow-hidden">
         <div className="px-4 py-3 bg-indigo-950 text-white flex items-center justify-between">

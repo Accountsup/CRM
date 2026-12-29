@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from app.database.session import get_db
 from app.models.models import AndroidDevice, User
 from app.schemas.schemas import DevicePairRequest, DevicePairResponse
-from app.security.auth import get_current_user, require_admin, log_audit, get_client_ip
+from app.security.auth import get_current_user, require_admin, log_audit, get_client_ip, hash_device_token
 from app.websocket.manager import manager
 
 router = APIRouter(prefix="/api/devices", tags=["Android Devices"])
@@ -15,6 +15,8 @@ router = APIRouter(prefix="/api/devices", tags=["Android Devices"])
 def pair_device(payload: DevicePairRequest, request: Request, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     existing = db.query(AndroidDevice).filter(AndroidDevice.device_uid == payload.device_uid).first()
     token = secrets.token_urlsafe(48)
+    token_hash = hash_device_token(token)
+    stored_placeholder = f"sha256:{token_hash}"
 
     if existing:
         if existing.user_id != current_user.id:
@@ -22,7 +24,8 @@ def pair_device(payload: DevicePairRequest, request: Request, db: Session = Depe
         existing.user_id = current_user.id
         existing.device_name = payload.device_name
         existing.device_model = payload.device_model
-        existing.device_token = token
+        existing.device_token = stored_placeholder
+        existing.device_token_hash = token_hash
         existing.is_active = True
         existing.paired_at = datetime.now(timezone.utc)
         device = existing
@@ -32,7 +35,8 @@ def pair_device(payload: DevicePairRequest, request: Request, db: Session = Depe
             device_name=payload.device_name,
             device_model=payload.device_model,
             device_uid=payload.device_uid,
-            device_token=token,
+            device_token=stored_placeholder,
+            device_token_hash=token_hash,
             is_active=True,
         )
         db.add(device)

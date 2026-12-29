@@ -1,10 +1,12 @@
 from datetime import datetime, timezone
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Query
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import inspect, text
 from app.config import settings
 from app.database.session import engine, Base, SessionLocal
-from app.models.models import Role, AndroidDevice, DeviceSession, CallRequest
+from app.models.models import Role, AndroidDevice, DeviceSession, CallRequest, Lead
+from app.security.auth import find_active_device_by_token, hash_device_token
+from app.utils.time_utils import normalize_phone_last10
 from app.websocket.manager import manager
 from app.api import auth, users, leads, followups, calls, devices, dashboard, chat, settings as settings_api
 
@@ -13,10 +15,18 @@ app = FastAPI(title=settings.APP_NAME, version=settings.APP_VERSION)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
+    allow_origin_regex=settings.CORS_ORIGIN_REGEX,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    return response
 
 app.include_router(auth.router)
 app.include_router(users.router)
@@ -60,10 +70,28 @@ def _ensure_call_request_columns():
             lead_alters.append("ALTER TABLE leads ADD COLUMN client_code VARCHAR(64)")
         if "account_sub_status" not in lead_cols:
             lead_alters.append("ALTER TABLE leads ADD COLUMN account_sub_status VARCHAR(32) DEFAULT 'Working'")
+        if "phone_last10" not in lead_cols:
+            lead_alters.append("ALTER TABLE leads ADD COLUMN phone_last10 VARCHAR(12)")
         if lead_alters:
             with engine.begin() as conn:
                 for stmt in lead_alters:
                     conn.execute(text(stmt))
+            try:
+                with engine.begin() as conn:
+                    conn.execute(text("CREATE INDEX IF NOT EXISTS ix_leads_phone_last10 ON leads (phone_last10)"))
+            except Exception:
+                pass
+
+    if "android_devices" in inspector.get_table_names():
+        dev_cols = {col["name"] for col in inspector.get_columns("android_devices")}
+        if "device_token_hash" not in dev_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE android_devices ADD COLUMN device_token_hash VARCHAR(64)"))
+            try:
+                with engine.begin() as conn:
+                    conn.execute(text("CREATE INDEX IF NOT EXISTS ix_android_devices_device_token_hash ON android_devices (device_token_hash)"))
+            except Exception:
+                pass
 
 
 def _backfill_synced_call_durations(db):
@@ -135,6 +163,28 @@ def _fix_merged_recording_numbers(db):
         db.rollback()
 
 
+def _backfill_indexes_and_hashes(db):
+    """Safely backfill phone_last10 and device_token_hash without breaking existing paired phones."""
+    try:
+        leads_missing = db.query(Lead).filter(Lead.phone_last10.is_(None)).all()
+        for l in leads_missing:
+            l.phone_last10 = normalize_phone_last10(l.mobile_number)
+        if leads_missing:
+            db.commit()
+    except Exception:
+        db.rollback()
+
+    try:
+        devs_missing = db.query(AndroidDevice).filter(AndroidDevice.device_token_hash.is_(None)).all()
+        for d in devs_missing:
+            if d.device_token and not d.device_token.startswith("sha256:"):
+                d.device_token_hash = hash_device_token(d.device_token)
+        if devs_missing:
+            db.commit()
+    except Exception:
+        db.rollback()
+
+
 @app.on_event("startup")
 def on_startup():
     Base.metadata.create_all(bind=engine)
@@ -145,6 +195,7 @@ def on_startup():
             if not db.query(Role).filter(Role.name == role_name).first():
                 db.add(Role(name=role_name, description=desc))
         db.commit()
+        _backfill_indexes_and_hashes(db)
         # Automatically merge any duplicate Phone Sync contacts & backfill synced durations
         leads.dedupe_phone_sync_for_db(db)
         _backfill_synced_call_durations(db)
@@ -172,7 +223,7 @@ def get_app_version():
 @app.websocket("/ws/device")
 async def device_websocket(websocket: WebSocket, token: str = Query(...)):
     db = SessionLocal()
-    device = db.query(AndroidDevice).filter(AndroidDevice.device_token == token, AndroidDevice.is_active == True).first()
+    device = find_active_device_by_token(db, token)
     if not device:
         db.close()
         await websocket.close(code=4001)

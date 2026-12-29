@@ -1,19 +1,26 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { AdvisorUiProvider } from './contexts/AdvisorUiContext';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardLayout } from './layouts/DashboardLayout';
-import { AdminDashboard } from './pages/AdminDashboard';
-import { StaffDashboard } from './pages/StaffDashboard';
-import { LeadsPage } from './pages/LeadsPage';
-import { FollowUpsPage } from './pages/FollowUpsPage';
-import { CallHistoryPage } from './pages/CallHistoryPage';
-import { StaffManagementPage } from './pages/StaffManagementPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { AccountOpenedPage } from './pages/AccountOpenedPage';
-import { TalkTimePage } from './pages/TalkTimePage';
-import { TeamChatPage } from './pages/TeamChatPage';
 import { ContactDetailDrawer } from './components/ContactDetailDrawer';
 import { DiallerTarget } from './types';
+
+// Lazy-load pages so initial login & dashboard load much faster on mobile data
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard').then((m) => ({ default: m.AdminDashboard })));
+const StaffDashboard = lazy(() => import('./pages/StaffDashboard').then((m) => ({ default: m.StaffDashboard })));
+const LeadsPage = lazy(() => import('./pages/LeadsPage').then((m) => ({ default: m.LeadsPage })));
+const FollowUpsPage = lazy(() => import('./pages/FollowUpsPage').then((m) => ({ default: m.FollowUpsPage })));
+const CallHistoryPage = lazy(() => import('./pages/CallHistoryPage').then((m) => ({ default: m.CallHistoryPage })));
+const StaffManagementPage = lazy(() => import('./pages/StaffManagementPage').then((m) => ({ default: m.StaffManagementPage })));
+const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const AccountOpenedPage = lazy(() => import('./pages/AccountOpenedPage').then((m) => ({ default: m.AccountOpenedPage })));
+const TalkTimePage = lazy(() => import('./pages/TalkTimePage').then((m) => ({ default: m.TalkTimePage })));
+const TeamChatPage = lazy(() => import('./pages/TeamChatPage').then((m) => ({ default: m.TeamChatPage })));
+
+const PageFallback = () => (
+  <div className="p-8 text-center text-xs font-medium text-slate-400">Loading...</div>
+);
 
 const MainApp: React.FC = () => {
   const { user, loading } = useAuth();
@@ -72,20 +79,22 @@ const MainApp: React.FC = () => {
   };
 
   return (
-    <DashboardLayout
-      activePage={activePage}
-      onNavigate={setActivePage}
-      diallerTarget={diallerTarget}
-      onClearDiallerTarget={() => setDiallerTarget(null)}
-      onOpenContact={setActiveContactId}
-    >
-      {renderPage()}
-      <ContactDetailDrawer
-        leadId={activeContactId}
-        onClose={() => setActiveContactId(null)}
-        onCallLead={setDiallerTarget}
-      />
-    </DashboardLayout>
+    <AdvisorUiProvider>
+      <DashboardLayout
+        activePage={activePage}
+        onNavigate={setActivePage}
+        diallerTarget={diallerTarget}
+        onClearDiallerTarget={() => setDiallerTarget(null)}
+        onOpenContact={setActiveContactId}
+      >
+        <Suspense fallback={<PageFallback />}>{renderPage()}</Suspense>
+        <ContactDetailDrawer
+          leadId={activeContactId}
+          onClose={() => setActiveContactId(null)}
+          onCallLead={setDiallerTarget}
+        />
+      </DashboardLayout>
+    </AdvisorUiProvider>
   );
 };
 

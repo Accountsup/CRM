@@ -6,6 +6,8 @@ from app.database.session import get_db
 from app.models.models import FollowUp, Lead, User
 from app.schemas.schemas import FollowUpCreate, FollowUpUpdate
 from app.security.auth import get_current_user
+from app.utils.time_utils import ist_today, mask_phone
+from app.security.auth import get_advisor_ui_config_dict
 
 router = APIRouter(prefix="/api/followups", tags=["Follow-ups"])
 
@@ -16,6 +18,8 @@ def list_followups(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    is_admin = current_user.role.name == "ADMIN"
+    should_mask = (not is_admin) and bool(get_advisor_ui_config_dict(db).get("mask_numbers"))
     query = (
         db.query(FollowUp)
         .options(
@@ -24,10 +28,10 @@ def list_followups(
         )
         .join(Lead, FollowUp.lead_id == Lead.id)
     )
-    if current_user.role.name != "ADMIN":
+    if not is_admin:
         query = query.filter(FollowUp.assigned_to_id == current_user.id)
 
-    today = date.today()
+    today = ist_today()
     if filter_type == "today":
         query = query.filter(FollowUp.followup_date == today, FollowUp.is_completed == False)
     elif filter_type == "upcoming":
@@ -43,7 +47,7 @@ def list_followups(
             "id": f.id,
             "lead_id": f.lead_id,
             "customer_name": f.lead.customer_name if f.lead else "",
-            "mobile_number": f.lead.mobile_number if f.lead else "",
+            "mobile_number": mask_phone(f.lead.mobile_number) if (should_mask and f.lead) else (f.lead.mobile_number if f.lead else ""),
             "assigned_to_id": f.assigned_to_id,
             "assigned_to_name": f.assigned_to.full_name if f.assigned_to else (f.lead.assigned_to.full_name if f.lead and f.lead.assigned_to else ""),
             "followup_date": f.followup_date,

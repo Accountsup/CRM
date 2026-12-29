@@ -18,8 +18,11 @@ export const StaffDashboard: React.FC<Props> = ({ onNavigate }) => {
   const [devices, setDevices] = useState<any[]>([]);
   const [showDeviceModal, setShowDeviceModal] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
-  useEffect(() => {
+  const loadDashboard = () => {
+    setLoading(true);
+    setError('');
     Promise.all([
       api.get('/api/dashboard/staff'),
       api.get('/api/devices').catch(() => ({ data: [] })),
@@ -30,11 +33,32 @@ export const StaffDashboard: React.FC<Props> = ({ onNavigate }) => {
         const mine = user ? allDevs.filter((d: any) => d.user_id === user.id) : allDevs;
         setDevices(mine);
       })
+      .catch((err: any) => setError(err?.response?.data?.detail || 'Failed to load dashboard.'))
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    loadDashboard();
   }, [user?.id]);
 
+  useEffect(() => {
+    if (!showDeviceModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowDeviceModal(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showDeviceModal]);
+
   if (loading) return <div className="text-sm text-slate-500 p-6">Loading dashboard...</div>;
-  if (!data) return <div className="text-sm text-rose-600 p-6">Failed to load dashboard.</div>;
+  if (!data) {
+    return (
+      <div className="p-6 bg-rose-50 border border-rose-200 rounded-xl text-xs font-semibold text-rose-700 flex items-center justify-between gap-2">
+        <span>{error || 'Failed to load dashboard.'}</span>
+        <button type="button" onClick={loadDashboard} className="px-3 py-1 rounded-lg bg-white border border-rose-300 text-[11px] font-bold">Retry</button>
+      </div>
+    );
+  }
 
   const activeDevice = devices.find((d) => d.is_active && d.is_online) || devices.find((d) => d.is_active) || devices[0] || null;
   const c = data.cards;

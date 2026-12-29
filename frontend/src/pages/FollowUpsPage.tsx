@@ -71,6 +71,15 @@ export const FollowUpsPage: React.FC<Props> = ({ onCallLead, onOpenContact }) =>
     loadCounts();
   }, []);
 
+  useEffect(() => {
+    if (!editItem) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setEditItem(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [editItem]);
+
   const flashNotice = (msg: string) => {
     setNotice(msg);
     setTimeout(() => setNotice(''), 3000);

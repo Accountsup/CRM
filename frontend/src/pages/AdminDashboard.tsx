@@ -15,11 +15,19 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate }) => {
   const { switchToStaff } = useAuth();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
-  useEffect(() => {
+  const loadDashboard = () => {
+    setLoading(true);
+    setError('');
     api.get('/api/dashboard/admin')
       .then((res) => setData(res.data))
+      .catch((err: any) => setError(err?.response?.data?.detail || 'Failed to load dashboard.'))
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    loadDashboard();
   }, []);
 
   const exportDailyReport = async () => {
@@ -33,7 +41,14 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate }) => {
   };
 
   if (loading) return <div className="text-sm text-slate-500 p-6">Loading dashboard...</div>;
-  if (!data) return <div className="text-sm text-rose-600 p-6">Failed to load dashboard.</div>;
+  if (!data) {
+    return (
+      <div className="p-6 bg-rose-50 border border-rose-200 rounded-xl text-xs font-semibold text-rose-700 flex items-center justify-between gap-2">
+        <span>{error || 'Failed to load dashboard.'}</span>
+        <button type="button" onClick={loadDashboard} className="px-3 py-1 rounded-lg bg-white border border-rose-300 text-[11px] font-bold">Retry</button>
+      </div>
+    );
+  }
 
   const c = data.cards;
   const cards = [

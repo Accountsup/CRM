@@ -6,40 +6,21 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.orm import Session
 from app.config import settings, BASE_DIR
-from app.database.session import get_db
+from app.database.session import get_db, db_url
 from app.models.models import ApplicationSetting, AuditLog, User, Lead, FollowUp, CallRequest, CallLog
 from app.schemas.schemas import SettingUpdate
-from app.security.auth import get_current_user, require_admin, log_audit, get_client_ip
+from app.security.auth import (
+    get_current_user, require_admin, log_audit, get_client_ip,
+    DEFAULT_ADVISOR_UI, get_advisor_ui_config_dict,
+)
 
 router = APIRouter(prefix="/api/settings", tags=["Settings & Audit"])
-
-DEFAULT_ADVISOR_UI = {
-    "show_leads": True,
-    "show_contacts": True,
-    "show_dialed": True,
-    "show_followups": True,
-    "show_account_opened": True,
-    "show_filters": True,
-    "mask_numbers": False,
-    "allow_add_lead": True,
-    "allow_whatsapp": True,
-    "allow_direct_dial": True,
-    "allow_export": False,
-    "allow_delete": False,
-}
 
 
 @router.get("/advisor-ui")
 def get_advisor_ui_config(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     """Return the Admin-controlled Advisor UI & permissions configuration."""
-    row = db.query(ApplicationSetting).filter(ApplicationSetting.key == "advisor_ui_config").first()
-    if not row or not row.value:
-        return DEFAULT_ADVISOR_UI
-    try:
-        saved = json.loads(row.value)
-        return {**DEFAULT_ADVISOR_UI, **saved}
-    except Exception:
-        return DEFAULT_ADVISOR_UI
+    return get_advisor_ui_config_dict(db)
 
 
 @router.post("/advisor-ui")
@@ -97,7 +78,7 @@ def get_audit_logs(limit: int = 100, db: Session = Depends(get_db), admin: User 
 def create_backup(request: Request, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     db_path = BASE_DIR / "aman_crm.db"
-    if db_path.exists() and settings.DATABASE_URL.startswith("sqlite"):
+    if db_path.exists() and db_url.startswith("sqlite"):
         backup_file = settings.BACKUP_DIR / f"aman_crm_backup_{timestamp}.db"
         shutil.copy2(db_path, backup_file)
     else:

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Phone, PhoneOff, Delete, CheckCircle2, History, Clock, CalendarClock, X, GripHorizontal } from 'lucide-react';
+import { Phone, PhoneOff, Delete, CheckCircle2, History, Clock, CalendarClock, X, GripHorizontal, ChevronDown } from 'lucide-react';
 import { WhatsAppIcon } from './WhatsAppIcon';
 import { api } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
@@ -48,9 +48,12 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
   const connectedAtRef = useRef<string | null>(null);
   connectedAtRef.current = connectedAt;
 
-  // Draggable/movable position (never hides/disappears)
+  // Draggable/movable position & minimize-to-icon (never hides/disappears)
+  const [minimized, setMinimized] = useState(false);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const dragStateRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
+  const didDragRef = useRef(false);
+  const latestPosRef = useRef<{ x: number; y: number } | null>(null);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(() => {
     try {
       const saved = localStorage.getItem('mo_crm_dialler_pos');
@@ -59,11 +62,41 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
       return null;
     }
   });
+  latestPosRef.current = pos;
 
-  const handleDragStart = (e: React.PointerEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest('button')) return;
+  const clampCurrentPos = useCallback(() => {
+    const cur = latestPosRef.current;
+    const rect = panelRef.current?.getBoundingClientRect();
+    if (!cur || !rect) return;
+    const maxX = Math.max(8, window.innerWidth - rect.width - 8);
+    const maxY = Math.max(8, window.innerHeight - rect.height - 8);
+    const nextX = Math.min(Math.max(8, cur.x), maxX);
+    const nextY = Math.min(Math.max(8, cur.y), maxY);
+    if (nextX !== cur.x || nextY !== cur.y) {
+      const clamped = { x: nextX, y: nextY };
+      latestPosRef.current = clamped;
+      setPos(clamped);
+      try {
+        localStorage.setItem('mo_crm_dialler_pos', JSON.stringify(clamped));
+      } catch {
+        // ignore
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(clampCurrentPos);
+    window.addEventListener('resize', clampCurrentPos);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('resize', clampCurrentPos);
+    };
+  }, [minimized, clampCurrentPos]);
+
+  const startDrag = (e: React.PointerEvent<HTMLElement>) => {
     const rect = panelRef.current?.getBoundingClientRect();
     if (!rect) return;
+    didDragRef.current = false;
     dragStateRef.current = {
       startX: e.clientX,
       startY: e.clientY,
@@ -73,27 +106,45 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
     e.currentTarget.setPointerCapture(e.pointerId);
   };
 
-  const handleDragMove = (e: React.PointerEvent<HTMLDivElement>) => {
+  const handleDragStart = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    startDrag(e);
+  };
+
+  const handleDragMove = (e: React.PointerEvent<HTMLElement>) => {
     if (!dragStateRef.current || !panelRef.current) return;
     const { startX, startY, origX, origY } = dragStateRef.current;
+    if (Math.hypot(e.clientX - startX, e.clientY - startY) >= 5) {
+      didDragRef.current = true;
+    }
     const rect = panelRef.current.getBoundingClientRect();
     const maxX = Math.max(8, window.innerWidth - rect.width - 8);
     const maxY = Math.max(8, window.innerHeight - rect.height - 8);
     const nextX = Math.min(Math.max(8, origX + (e.clientX - startX)), maxX);
     const nextY = Math.min(Math.max(8, origY + (e.clientY - startY)), maxY);
-    setPos({ x: nextX, y: nextY });
+    const next = { x: nextX, y: nextY };
+    latestPosRef.current = next;
+    setPos(next);
   };
 
   const handleDragEnd = () => {
     if (dragStateRef.current) {
       dragStateRef.current = null;
-      if (pos) {
+      if (latestPosRef.current) {
         try {
-          localStorage.setItem('mo_crm_dialler_pos', JSON.stringify(pos));
+          localStorage.setItem('mo_crm_dialler_pos', JSON.stringify(latestPosRef.current));
         } catch {
           // ignore
         }
       }
+    }
+  };
+
+  const handleIconPointerUp = () => {
+    const dragged = didDragRef.current;
+    handleDragEnd();
+    if (!dragged) {
+      setMinimized(false);
     }
   };
 
@@ -193,6 +244,7 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
 
   useEffect(() => {
     if (target) {
+      setMinimized(false);
       setPhone(target.phoneNumber);
       setCustomerName(target.customerName);
       setLeadId(target.leadId);
@@ -557,12 +609,64 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
 
   return (
     <>
+      {minimized ? (
+        <div
+          ref={panelRef}
+          style={pos ? { left: `${pos.x}px`, top: `${pos.y}px`, right: 'auto', bottom: 'auto' } : undefined}
+          className="fixed bottom-5 right-5 z-40"
+        >
+          <button
+            type="button"
+            onPointerDown={startDrag}
+            onPointerMove={handleDragMove}
+            onPointerUp={handleIconPointerUp}
+            onPointerCancel={handleDragEnd}
+            onClick={(e) => {
+              if (e.detail === 0) setMinimized(false);
+            }}
+            title="Open Dialler (drag to move)"
+            aria-label="Open Dialler"
+            className={`relative w-14 h-14 rounded-full bg-zinc-900/95 hover:bg-zinc-800 text-white shadow-2xl border-2 flex items-center justify-center cursor-pointer active:cursor-grabbing select-none touch-none transition ${
+              isCallActive
+                ? 'border-emerald-400 ring-4 ring-emerald-500/25'
+                : callRequestId && endedAt && !showDisposition
+                ? 'border-amber-400 ring-4 ring-amber-500/25'
+                : 'border-zinc-500/60 hover:border-zinc-300'
+            }`}
+          >
+            <Phone
+              className={`w-6 h-6 ${
+                isCallActive
+                  ? 'text-emerald-400 animate-pulse'
+                  : deviceOnline
+                  ? 'text-emerald-400'
+                  : 'text-rose-400'
+              }`}
+            />
+            <span
+              className={`absolute top-0.5 right-0.5 w-3.5 h-3.5 rounded-full border-2 border-zinc-900 ${
+                deviceOnline ? 'bg-emerald-400' : 'bg-rose-400'
+              }`}
+            />
+            {isCallActive && connectedAt && (
+              <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-full bg-emerald-600 text-white font-mono text-[9px] font-bold whitespace-nowrap shadow">
+                {formatDuration(elapsedSeconds)}
+              </span>
+            )}
+            {!isCallActive && callRequestId && endedAt && !showDisposition && (
+              <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[9px] font-bold whitespace-nowrap shadow">
+                Save
+              </span>
+            )}
+          </button>
+        </div>
+      ) : (
       <div
         ref={panelRef}
         style={pos ? { left: `${pos.x}px`, top: `${pos.y}px`, right: 'auto', bottom: 'auto' } : undefined}
         className="fixed bottom-5 right-5 z-40 w-72 rounded-2xl bg-zinc-800/95 text-white shadow-2xl border border-zinc-500/40 overflow-hidden"
       >
-        {/* Draggable Header (dialler never disappears/hides) */}
+        {/* Draggable Header (minimizes to floating dialler icon; never disappears) */}
         <div
           onPointerDown={handleDragStart}
           onPointerMove={handleDragMove}
@@ -592,6 +696,15 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
               className="p-1 rounded hover:bg-zinc-700 text-zinc-300"
             >
               <History className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setMinimized(true)}
+              title="Minimize to icon"
+              aria-label="Minimize dialler"
+              className="p-1 rounded hover:bg-zinc-700 text-zinc-300"
+            >
+              <ChevronDown className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -772,6 +885,7 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
           </div>
         )}
       </div>
+      )}
 
       {/* Automatic Call Disposition Modal */}
       {callRequestId && showDisposition && (

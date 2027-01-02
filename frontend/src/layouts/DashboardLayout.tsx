@@ -1,15 +1,16 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   LayoutDashboard, Users, UserPlus, PhoneCall, CalendarClock,
-  Settings, LogOut, Menu, X, ShieldCheck, Smartphone, Contact, Bell, Award,
+  Settings, LogOut, Menu, X, ShieldCheck, Smartphone, Contact, Award,
   ThumbsUp, ThumbsDown, PhoneOff, MessageSquareText, Search
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useAdvisorUi } from '../contexts/AdvisorUiContext';
 import { api } from '../services/api';
 import { FloatingDialler } from '../components/FloatingDialler';
+import { FollowUpReminderModal, DueFollowUpItem } from '../components/FollowUpReminderModal';
 import { DiallerTarget } from '../types';
-import { formatTime12h, formatPhone } from '../utils/format';
+import { formatPhone } from '../utils/format';
 
 interface Props {
   activePage: string;
@@ -30,8 +31,8 @@ export const DashboardLayout: React.FC<Props> = ({
 }) => {
   const { user, logout, isImpersonating, returnToAdmin } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [dueReminder, setDueReminder] = useState<any | null>(null);
-  const [dismissedIds, setDismissedIds] = useState<number[]>([]);
+  const [dueFollowUps, setDueFollowUps] = useState<DueFollowUpItem[]>([]);
+  const nextDueTimerRef = useRef<number | null>(null);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [globalQuery, setGlobalQuery] = useState('');
   const [globalResults, setGlobalResults] = useState<any[]>([]);
@@ -101,38 +102,53 @@ export const DashboardLayout: React.FC<Props> = ({
     };
   }, [user?.id]);
 
-  useEffect(() => {
+  const loadDueFollowUps = useCallback(async () => {
     if (!user) return;
-    const checkReminders = async () => {
-      try {
-        const res = await api.get('/api/followups', { params: { filter_type: 'today' } });
-        const now = new Date();
-        const due = (res.data || []).find((f: any) => {
-          if (f.is_completed || dismissedIds.includes(f.id)) return false;
-          if (!f.followup_time) return false;
-          const [hh, mm] = String(f.followup_time).split(':').map(Number);
-          const fuTime = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh || 0, mm || 0);
-          const diffMin = (fuTime.getTime() - now.getTime()) / 60000;
-          return diffMin <= 5 && diffMin >= -60;
-        });
-        setDueReminder(due || null);
-      } catch {
-        // ignore reminder poll error
+    try {
+      const res = await api.get('/api/followups/due');
+      const items = Array.isArray(res.data?.due) ? res.data.due : [];
+      setDueFollowUps(items);
+      if (nextDueTimerRef.current) {
+        window.clearTimeout(nextDueTimerRef.current);
+        nextDueTimerRef.current = null;
       }
-    };
-    checkReminders();
+      const nextMs = res.data?.next_due_in_ms;
+      if (typeof nextMs === 'number' && nextMs > 0) {
+        const waitMs = Math.min(Math.max(1000, nextMs + 500), 300000);
+        nextDueTimerRef.current = window.setTimeout(() => {
+          loadDueFollowUps();
+        }, waitMs);
+      }
+    } catch {
+      // ignore reminder poll error
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (!user) {
+      setDueFollowUps([]);
+      return;
+    }
+    loadDueFollowUps();
     const onVis = () => {
-      if (document.visibilityState === 'visible') checkReminders();
+      if (document.visibilityState === 'visible') loadDueFollowUps();
     };
+    const onUpdated = () => loadDueFollowUps();
     document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('mo-crm:leads-updated', onUpdated);
     const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') checkReminders();
-    }, 60000);
+      if (document.visibilityState === 'visible') loadDueFollowUps();
+    }, 15000);
     return () => {
       document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('mo-crm:leads-updated', onUpdated);
       clearInterval(timer);
+      if (nextDueTimerRef.current) {
+        window.clearTimeout(nextDueTimerRef.current);
+        nextDueTimerRef.current = null;
+      }
     };
-  }, [user, dismissedIds]);
+  }, [user, loadDueFollowUps]);
 
   const adminNav = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, dot: '', badge: '', countKey: '' },
@@ -441,41 +457,14 @@ export const DashboardLayout: React.FC<Props> = ({
               </button>
             </div>
           )}
-          {dueReminder && (
-            <div className="mb-4 bg-amber-50 border border-amber-300 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 shadow-sm">
-              <div className="flex items-center gap-2.5 text-xs text-amber-950">
-                <Bell className="w-4 h-4 text-amber-600 shrink-0" />
-                <span>
-                  <strong>Follow-up Due:</strong> {dueReminder.customer_name} ({dueReminder.mobile_number}) at{' '}
-                  <strong>{formatTime12h(dueReminder.followup_time)}</strong>
-                  {dueReminder.remarks ? ` — ${dueReminder.remarks}` : ''}
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => onNavigate('followups')}
-                  className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold"
-                >
-                  Open Follow-ups
-                </button>
-                <button
-                  onClick={() => {
-                    setDismissedIds((prev) => [...prev, dueReminder.id]);
-                    setDueReminder(null);
-                  }}
-                  className="p-1 text-amber-700 hover:bg-amber-100 rounded"
-                  title="Dismiss"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          )}
           {children}
         </main>
       </div>
 
       <FloatingDialler target={diallerTarget} onClearTarget={onClearDiallerTarget} />
+      {dueFollowUps.length > 0 && (
+        <FollowUpReminderModal items={dueFollowUps} onResolved={loadDueFollowUps} />
+      )}
     </div>
   );
 };

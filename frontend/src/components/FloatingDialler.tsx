@@ -153,6 +153,7 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
   const [remarks, setRemarks] = useState('');
   const [nextFollowupDate, setNextFollowupDate] = useState('');
   const [nextFollowupTime, setNextFollowupTime] = useState('');
+  const [followupConflict, setFollowupConflict] = useState<string | null>(null);
   const [showDisposition, setShowDisposition] = useState(false);
   const [saveName, setSaveName] = useState('');
   const [saveCity, setSaveCity] = useState('');
@@ -431,6 +432,12 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
     const d = new Date();
     if (preset === '1h') {
       d.setHours(d.getHours() + 1);
+      const m = Math.ceil(d.getMinutes() / 5) * 5;
+      if (m === 60) {
+        d.setHours(d.getHours() + 1, 0, 0, 0);
+      } else {
+        d.setMinutes(m, 0, 0);
+      }
     } else if (preset === 'tomorrow') {
       d.setDate(d.getDate() + 1);
       d.setHours(11, 0, 0, 0);
@@ -512,6 +519,10 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
       setDispositionError('Follow-up Date & Time is required when Follow-up Required is selected.');
       return;
     }
+    if (nextFollowupDate && followupConflict) {
+      setDispositionError(followupConflict);
+      return;
+    }
     const prevLeadId = leadId;
     setDispositionError('');
     setLoading(true);
@@ -526,11 +537,7 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
           bridge.saveContact(saveName.trim(), phone.trim());
         }
       }
-      await api.post(`/api/calls/${callRequestId}/outcome`, {
-        outcome,
-        remarks: remarks.trim() || null,
-        next_followup_date: nextFollowupDate || null,
-      });
+      // Schedule follow-up BEFORE saving outcome so a 409 time-slot collision never leaves a half-saved disposition
       if (leadId && nextFollowupDate) {
         await api.post('/api/followups', {
           lead_id: leadId,
@@ -540,11 +547,17 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
           remarks: remarks.trim() || outcome,
         });
       }
+      await api.post(`/api/calls/${callRequestId}/outcome`, {
+        outcome,
+        remarks: remarks.trim() || null,
+        next_followup_date: nextFollowupDate || null,
+      });
       localStorage.removeItem('mo_crm_active_call_id');
       setStatusText('Disposition saved');
       setRemarks('');
       setNextFollowupDate('');
       setNextFollowupTime('');
+      setFollowupConflict(null);
       setSaveName('');
       setSaveCity('');
       setOutcome('');
@@ -1059,10 +1072,13 @@ export const FloatingDialler: React.FC<Props> = ({ target, onClearTarget }) => {
                   <CallbackDateTimePicker
                     date={nextFollowupDate}
                     time={nextFollowupTime}
+                    leadId={leadId}
                     onChange={(d, t) => {
                       setNextFollowupDate(d);
                       setNextFollowupTime(t);
+                      setDispositionError('');
                     }}
+                    onConflictChange={setFollowupConflict}
                   />
                 </div>
               </div>

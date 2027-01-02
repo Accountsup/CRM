@@ -9,7 +9,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useAdvisorUi } from '../contexts/AdvisorUiContext';
 import { sendWhatsAppSmart } from '../components/ContactDetailDrawer';
 import { WhatsAppModal, WhatsAppTarget } from '../components/WhatsAppModal';
-import { formatPhone } from '../utils/format';
+import { formatPhone, formatTime12h } from '../utils/format';
 
 interface Props {
   filterMode?: 'all' | 'unassigned' | 'hot' | 'contacts' | 'interested' | 'not_interested' | 'others';
@@ -53,6 +53,8 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
   const [cbTime, setCbTime] = useState('');
   const [cbReason, setCbReason] = useState('');
   const [cbSaving, setCbSaving] = useState(false);
+  const [cbError, setCbError] = useState('');
+  const [cbBookedSlots, setCbBookedSlots] = useState<{ id: number; time: string; customer_name: string }[]>([]);
   const [waModalTarget, setWaModalTarget] = useState<WhatsAppTarget | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
@@ -323,23 +325,61 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
     await openLeadDetail(detailData.lead.id);
   };
 
+  useEffect(() => {
+    if (!cbDate || !detailData?.lead?.id) {
+      setCbBookedSlots([]);
+      return;
+    }
+    let active = true;
+    api
+      .get('/api/followups/booked-slots', {
+        params: { followup_date: cbDate, lead_id: detailData.lead.id },
+      })
+      .then((res) => {
+        if (active) setCbBookedSlots(Array.isArray(res.data?.slots) ? res.data.slots : []);
+      })
+      .catch(() => {
+        if (active) setCbBookedSlots([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [cbDate, detailData?.lead?.id]);
+
+  const cbNormalizedTime = cbTime ? String(cbTime).slice(0, 5) : '';
+  const cbConflict = cbNormalizedTime
+    ? cbBookedSlots.find((s) => s.time === cbNormalizedTime) || null
+    : null;
+
   const handleScheduleCallback = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!detailData?.lead || !cbDate) return;
+    if (!detailData?.lead || !cbDate || !cbTime) {
+      setCbError('Please select both callback date and time.');
+      return;
+    }
+    if (cbConflict) {
+      setCbError(`${formatTime12h(cbConflict.time)} is already booked with ${cbConflict.customer_name}. Please choose another time.`);
+      return;
+    }
+    setCbError('');
     setCbSaving(true);
     try {
       await api.post('/api/followups', {
         lead_id: detailData.lead.id,
         followup_date: cbDate,
-        followup_time: cbTime || null,
+        followup_time: cbTime,
         followup_type: 'Phone Call',
         remarks: cbReason.trim() || 'Scheduled Callback',
       });
       setCbDate('');
       setCbTime('');
       setCbReason('');
+      setCbBookedSlots([]);
+      window.dispatchEvent(new CustomEvent('mo-crm:leads-updated'));
       await openLeadDetail(detailData.lead.id);
       loadLeads();
+    } catch (err: any) {
+      setCbError(err.response?.data?.detail || 'Could not schedule callback. Please pick a different time slot.');
     } finally {
       setCbSaving(false);
     }
@@ -1069,21 +1109,50 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
                           type="date"
                           required
                           value={cbDate}
-                          onChange={(e) => setCbDate(e.target.value)}
+                          onChange={(e) => {
+                            setCbDate(e.target.value);
+                            setCbError('');
+                          }}
                           className="w-full text-sm font-mono font-semibold text-slate-900 bg-transparent focus:outline-none"
                         />
                       </div>
-                      <div className="bg-white border border-purple-200 rounded-xl px-3 py-2">
+                      <div className={`bg-white border rounded-xl px-3 py-2 ${cbConflict ? 'border-rose-500 ring-2 ring-rose-100' : 'border-purple-200'}`}>
                         <label className="block text-[10px] font-bold text-purple-700 uppercase mb-0.5">Callback Time *</label>
                         <input
                           type="time"
                           required
                           value={cbTime}
-                          onChange={(e) => setCbTime(e.target.value)}
+                          onChange={(e) => {
+                            setCbTime(e.target.value);
+                            setCbError('');
+                          }}
                           className="w-full text-sm font-mono font-semibold text-slate-900 bg-transparent focus:outline-none"
                         />
                       </div>
                     </div>
+                    {cbBookedSlots.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="text-[10px] font-bold text-slate-500 uppercase mr-0.5">Booked:</span>
+                        {cbBookedSlots.slice(0, 8).map((s) => (
+                          <span
+                            key={s.id}
+                            title={`Already booked with ${s.customer_name}`}
+                            className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold border ${
+                              s.time === cbNormalizedTime
+                                ? 'bg-rose-100 text-rose-800 border-rose-300'
+                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                            }`}
+                          >
+                            {formatTime12h(s.time)}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {(cbConflict || cbError) && (
+                      <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-[11px] font-semibold text-rose-700">
+                        {cbError || (cbConflict ? `${formatTime12h(cbConflict.time)} is already booked with ${cbConflict.customer_name}. Please choose another time.` : '')}
+                      </div>
+                    )}
                     <div className="flex flex-wrap gap-1.5">
                       {['Call back later', 'Discuss Demat opening', 'Share brochure', 'Confirm meeting'].map((r) => (
                         <button
@@ -1105,7 +1174,7 @@ export const LeadsPage: React.FC<Props> = ({ filterMode = 'all', onCallLead, onO
                     />
                     <button
                       type="submit"
-                      disabled={cbSaving}
+                      disabled={cbSaving || Boolean(cbConflict)}
                       className="w-full py-2.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-purple-600 hover:from-fuchsia-500 hover:to-purple-500 text-white text-xs font-bold shadow-md transition disabled:opacity-50"
                     >
                       {cbSaving ? 'Scheduling...' : 'Schedule Callback'}

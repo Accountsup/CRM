@@ -157,6 +157,13 @@ class FollowUpUpdate(BaseModel):
     is_completed: Optional[bool] = None
 
 
+class FollowUpRemarkComplete(BaseModel):
+    remark: str = Field(..., min_length=1)
+    reschedule_date: Optional[date] = None
+    reschedule_time: Optional[time] = None
+    followup_type: Optional[str] = None
+
+
 # --- Calls ---
 class CallRequestCreate(BaseModel):
     lead_id: Optional[int] = None
